@@ -28,6 +28,29 @@ export const SEARCH_COPY = {
   "/v1/contractrisk": { d: "Honeypot check and token security API before you buy or approve: rug-pull / contract risk scan - owner mint, blacklist, pause, changeable fees, max-tx, proxy upgradeability, renounced ownership - with a risk score and token safety verdict. Base, Ethereum, Optimism, Arbitrum, Polygon.", t: ["honeypot check", "token security", "rug check", "contract risk", "token safety"] },
   "/v1/verify": { d: "USDC payment verification API: did a USDC payment from payer to payee for an exact amount land on Base (or Base Sepolia)? Returns the matching on-chain transfer for your invoice. Verify payment.", t: ["payment verification", "usdc", "verify payment", "invoice", "base"] },
 };
+// Bazaar serviceName per route (highest-weight search field, <=32 printable ASCII). Was "Beggar Bot" on every route,
+// which matches no buyer query. Lead with the exact phrase agents type; aliases get their own wording. Behaviour/price unchanged.
+export const SERVICE_NAMES = {
+  "/v1/tokenprice": "Token Price", "/v1/token-price": "Token Price", "/v1/crypto/price": "Crypto Price", "/v1/price/token": "Token Price USD",
+  "/v1/portfolio": "Wallet Portfolio", "/v1/wallet/portfolio": "Wallet Portfolio", "/v1/current-balance": "Current Wallet Balance",
+  "/v1/erc20balances": "ERC20 Token Balance", "/v1/wallet/token-balances": "Wallet Token Balances", "/v1/erc20-balance": "ERC20 Balance",
+  "/v1/nativebalances": "Wallet Balance", "/v1/wallet/balance": "Wallet Balance",
+  "/v1/fetch": "Fetch URL", "/v1/web/fetch": "Web Fetch",
+  "/v1/gasfee": "Gas Fee", "/v1/gas-price": "Gas Price",
+  "/v1/perpfunding": "Perp Funding Rate", "/v1/perp/funding-rate": "Funding Rate",
+  "/v1/txsummary": "Decode Transaction", "/v1/tx/decode": "Decode Transaction", "/v1/decode/tx": "Decode Tx",
+  "/v1/txstatus": "Transaction Status", "/v1/tx/status": "Transaction Status", "/v1/tx-status": "Tx Status Check",
+  "/v1/tokeninfo": "Token Info", "/v1/token/info": "Token Info",
+  "/v1/ens": "ENS Resolve", "/v1/ens/resolve": "ENS Resolve",
+  "/v1/basename": "Basename Resolve", "/v1/basename/resolve": "Basename Resolve",
+  "/v1/stablepeg": "Stablecoin Peg", "/v1/stablecoin/peg": "Stablecoin Peg",
+  "/v1/cryptonews": "Crypto News", "/v1/crypto/news": "Crypto News",
+  "/v1/weather": "Weather Forecast", "/v1/weather/forecast": "Weather Forecast", "/v1/weather/current": "Current Weather",
+  "/v1/addrprofile": "Address Check", "/v1/address/check": "Address Check",
+  "/v1/usdcamount": "USDC Amount Converter", "/v1/paymentheader": "x402 Payment Header Decoder", "/v1/nftmeta": "NFT Metadata", "/v1/nft-metadata": "NFT Metadata",
+  "/v1/abidecode": "ABI Decode Calldata", "/v1/sigrecover": "Signature Recover", "/v1/contractrisk": "Honeypot Check", "/v1/verify": "USDC Payment Verification",
+};
+export function applyServiceNames(table) { for (const [p, n] of Object.entries(SERVICE_NAMES)) if (table[p]) table[p].serviceName = n; return table; }
 export function searchDescription(path) { const c = SEARCH_COPY[path]; return c ? c.d + PAYNOTE : null; }
 export function applySearchCopy(table, { tags = true } = {}) {
   for (const [p, c] of Object.entries(SEARCH_COPY)) {

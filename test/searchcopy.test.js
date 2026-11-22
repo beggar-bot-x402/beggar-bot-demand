@@ -65,3 +65,15 @@ test("/sla and /.well-known/sla.json publish objectives + free routes", async ()
     assert.equal(j.price_usd_per_call, 0.02); assert.equal(j.free_routes.length, 2); assert.equal(j.top_paid_routes.length, 10); assert.equal(j.payTo, env.X402_PAY_TO);
   }
 });
+test("Bazaar serviceName is the buyer phrase per route (<=32 printable ASCII), aliases included", async () => {
+  const { SERVICE_NAMES } = await import("../src/searchcopy.js");
+  for (const [p, n] of Object.entries(SERVICE_NAMES)) { assert.ok(n.length <= 32 && /^[\x20-\x7E]+$/.test(n), p); assert.ok(DISCOVERY[p], p); assert.equal(DISCOVERY[p].serviceName, n, p); }
+  for (const p of [...Object.keys(SEARCH_COPY), ...Object.keys(ALIASES)]) assert.ok(SERVICE_NAMES[p], "missing serviceName " + p);
+  const ENV = { BEGGAR_DEMAND_TESTS_ENABLED: "true", X402_MODE: "mainnet", X402_MAINNET_ALLOWED: "true", X402_PAY_TO: "0x719227f384b66BFEF00093D6d8d32fA9dC2B40e7", X402_PRICE_USD: "0.02", X402_FACILITATOR_URL: "https://fac.test", OPERATOR_NAME: "Beggar Bot" };
+  for (const [path, name] of [["/v1/gas-price", "Gas Price"], ["/v1/weather/forecast", "Weather Forecast"], ["/v1/crypto/price", "Crypto Price"]]) {
+    const r = await handle(new Request("https://x.dev" + path), ENV); assert.equal(r.status, 402);
+    const v2 = JSON.parse(Buffer.from(r.headers.get("PAYMENT-REQUIRED"), "base64").toString());
+    assert.equal(v2.resource.serviceName, name); assert.equal(v2.accepts[0].amount, "20000");
+    const v1 = await r.json(); assert.equal(v1.serviceName, name);
+  }
+});
