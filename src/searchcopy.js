@@ -49,6 +49,7 @@ export const SERVICE_NAMES = {
   "/v1/addrprofile": "Address Check", "/v1/address/check": "Address Check",
   "/v1/usdcamount": "USDC Amount Converter", "/v1/paymentheader": "x402 Payment Header Decoder", "/v1/nftmeta": "NFT Metadata", "/v1/nft-metadata": "NFT Metadata",
   "/v1/abidecode": "ABI Decode Calldata", "/v1/sigrecover": "Signature Recover", "/v1/contractrisk": "Honeypot Check", "/v1/verify": "USDC Payment Verification",
+  "/v1/honeypot-check": "Honeypot Check", "/v1/token-security": "Token Security Check", "/v1/signature/recover": "Signature Recover", "/v1/abi/decode": "ABI Decode",
 };
 export function applyServiceNames(table) { for (const [p, n] of Object.entries(SERVICE_NAMES)) if (table[p]) table[p].serviceName = n; return table; }
 export function searchDescription(path) { const c = SEARCH_COPY[path]; return c ? c.d + PAYNOTE : null; }
@@ -72,6 +73,8 @@ export const ALIASES = {
   // Extra path aliases matching how high-demand Bazaar routes are written (Greg t221u). Same handler/price/metadata; CDP-settled when the canonical route is.
   "/v1/crypto/price": "/v1/tokenprice", "/v1/price/token": "/v1/tokenprice", "/v1/weather/current": "/v1/weather", "/v1/tx-status": "/v1/txstatus",
   "/v1/decode/tx": "/v1/txsummary", "/v1/erc20-balance": "/v1/erc20balances", "/v1/current-balance": "/v1/portfolio", "/v1/nft-metadata": "/v1/nftmeta",
+  // Buyer-phrase aliases for security/pure-compute routes now CDP-settled (22-23 Nov Bazaar runs).
+  "/v1/honeypot-check": "/v1/contractrisk", "/v1/token-security": "/v1/contractrisk", "/v1/signature/recover": "/v1/sigrecover", "/v1/abi/decode": "/v1/abidecode",
 };
 export const canonical = (p) => ALIASES[p] || p;
 export function addAliases(table, clone = (v) => ({ ...v })) { for (const [a, c] of Object.entries(ALIASES)) if (table[c] && !table[a]) table[a] = clone(table[c]); return table; }

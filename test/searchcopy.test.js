@@ -77,3 +77,11 @@ test("Bazaar serviceName is the buyer phrase per route (<=32 printable ASCII), a
     const v1 = await r.json(); assert.equal(v1.serviceName, name);
   }
 });
+test("security/pure-compute routes + buyer aliases are CDP-settled (v0.3.9)", async () => {
+  const fs = await import("node:fs");
+  const list = fs.readFileSync(new URL("../wrangler.toml", import.meta.url), "utf8").match(/X402_CDP_ROUTES = "([^"]+)"/)[1];
+  const ENV = { X402_MODE: "mainnet", X402_MAINNET_ALLOWED: "true", X402_PAY_TO: "0x719227f384b66BFEF00093D6d8d32fA9dC2B40e7", X402_PRICE_USD: "0.02", X402_FACILITATOR_URL: "https://fac.test", X402_CDP_ROUTES: list, CDP_API_KEY_ID: "k", CDP_API_KEY_SECRET: "s" };
+  const L = list.split(","); assert.equal(new Set(L).size, L.length);
+  for (const p of ["/v1/contractrisk", "/v1/sigrecover", "/v1/abidecode", "/v1/honeypot-check", "/v1/token-security", "/v1/signature/recover", "/v1/abi/decode"]) assert.ok(paidConfig(ENV, p).cdp, p);
+  for (const p of Object.keys(ALIASES)) assert.ok(paidConfig(ENV, p).cdp, "alias not CDP " + p);
+});
