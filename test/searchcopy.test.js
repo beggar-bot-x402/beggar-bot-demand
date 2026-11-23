@@ -85,3 +85,11 @@ test("security/pure-compute routes + buyer aliases are CDP-settled (v0.3.9)", as
   for (const p of ["/v1/contractrisk", "/v1/sigrecover", "/v1/abidecode", "/v1/honeypot-check", "/v1/token-security", "/v1/signature/recover", "/v1/abi/decode"]) assert.ok(paidConfig(ENV, p).cdp, p);
   for (const p of Object.keys(ALIASES)) assert.ok(paidConfig(ENV, p).cdp, "alias not CDP " + p);
 });
+test("hyphen buyer-phrase aliases (v0.3.10) are CDP-settled with exact-phrase serviceName", async () => {
+  const fs = await import("node:fs");
+  const list = fs.readFileSync(new URL("../wrangler.toml", import.meta.url), "utf8").match(/X402_CDP_ROUTES = "([^"]+)"/)[1];
+  const ENV = { X402_MODE: "mainnet", X402_MAINNET_ALLOWED: "true", X402_PAY_TO: "0x719227f384b66BFEF00093D6d8d32fA9dC2B40e7", X402_PRICE_USD: "0.02", X402_FACILITATOR_URL: "https://fac.test", X402_CDP_ROUTES: list, CDP_API_KEY_ID: "k", CDP_API_KEY_SECRET: "s" };
+  const { SERVICE_NAMES } = await import("../src/searchcopy.js");
+  const want = { "/v1/crypto-price": "Crypto Price", "/v1/wallet-balance": "Wallet Balance", "/v1/gas/price": "Gas Price", "/v1/wallet-portfolio": "Wallet Portfolio", "/v1/web-fetch": "Web Fetch", "/v1/crypto-news": "Crypto News", "/v1/weather-forecast": "Weather Forecast", "/v1/token-info": "Token Info", "/v1/payment-header": "Payment Header", "/v1/gas-fee": "Gas Fee", "/v1/native-balance": "Native Balance", "/v1/url-to-markdown": "URL to Markdown" };
+  for (const [p, n] of Object.entries(want)) { assert.ok(ALIASES[p], p); assert.equal(SERVICE_NAMES[p], n); assert.ok(paidConfig(ENV, p).cdp, p); }
+});

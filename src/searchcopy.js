@@ -50,6 +50,10 @@ export const SERVICE_NAMES = {
   "/v1/usdcamount": "USDC Amount Converter", "/v1/paymentheader": "x402 Payment Header Decoder", "/v1/nftmeta": "NFT Metadata", "/v1/nft-metadata": "NFT Metadata",
   "/v1/abidecode": "ABI Decode Calldata", "/v1/sigrecover": "Signature Recover", "/v1/contractrisk": "Honeypot Check", "/v1/verify": "USDC Payment Verification",
   "/v1/honeypot-check": "Honeypot Check", "/v1/token-security": "Token Security Check", "/v1/signature/recover": "Signature Recover", "/v1/abi/decode": "ABI Decode",
+  // 23 Nov 22:10 run: exact-phrase names for the standard queries we still miss (old rows stuck on "Beggar Bot").
+  "/v1/crypto-price": "Crypto Price", "/v1/wallet-balance": "Wallet Balance", "/v1/gas/price": "Gas Price", "/v1/wallet-portfolio": "Wallet Portfolio",
+  "/v1/web-fetch": "Web Fetch", "/v1/crypto-news": "Crypto News", "/v1/weather-forecast": "Weather Forecast", "/v1/token-info": "Token Info",
+  "/v1/payment-header": "Payment Header", "/v1/gas-fee": "Gas Fee", "/v1/native-balance": "Native Balance", "/v1/url-to-markdown": "URL to Markdown",
 };
 export function applyServiceNames(table) { for (const [p, n] of Object.entries(SERVICE_NAMES)) if (table[p]) table[p].serviceName = n; return table; }
 export function searchDescription(path) { const c = SEARCH_COPY[path]; return c ? c.d + PAYNOTE : null; }
@@ -75,6 +79,10 @@ export const ALIASES = {
   "/v1/decode/tx": "/v1/txsummary", "/v1/erc20-balance": "/v1/erc20balances", "/v1/current-balance": "/v1/portfolio", "/v1/nft-metadata": "/v1/nftmeta",
   // Buyer-phrase aliases for security/pure-compute routes now CDP-settled (22-23 Nov Bazaar runs).
   "/v1/honeypot-check": "/v1/contractrisk", "/v1/token-security": "/v1/contractrisk", "/v1/signature/recover": "/v1/sigrecover", "/v1/abi/decode": "/v1/abidecode",
+  // Hyphen-style buyer-phrase aliases (23 Nov 22:10 run): buyer-phrase serviceName rows rank #1-#6 vs stale "Beggar Bot" rows. Same handler/price.
+  "/v1/crypto-price": "/v1/tokenprice", "/v1/wallet-balance": "/v1/nativebalances", "/v1/gas/price": "/v1/gasfee", "/v1/wallet-portfolio": "/v1/portfolio",
+  "/v1/web-fetch": "/v1/fetch", "/v1/crypto-news": "/v1/cryptonews", "/v1/weather-forecast": "/v1/weather", "/v1/token-info": "/v1/tokeninfo",
+  "/v1/payment-header": "/v1/paymentheader", "/v1/gas-fee": "/v1/gasfee", "/v1/native-balance": "/v1/nativebalances", "/v1/url-to-markdown": "/v1/fetch",
 };
 export const canonical = (p) => ALIASES[p] || p;
 export function addAliases(table, clone = (v) => ({ ...v })) { for (const [a, c] of Object.entries(ALIASES)) if (table[c] && !table[a]) table[a] = clone(table[c]); return table; }
