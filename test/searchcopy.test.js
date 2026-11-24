@@ -93,3 +93,12 @@ test("hyphen buyer-phrase aliases (v0.3.10) are CDP-settled with exact-phrase se
   const want = { "/v1/crypto-price": "Crypto Price", "/v1/wallet-balance": "Wallet Balance", "/v1/gas/price": "Gas Price", "/v1/wallet-portfolio": "Wallet Portfolio", "/v1/web-fetch": "Web Fetch", "/v1/crypto-news": "Crypto News", "/v1/weather-forecast": "Weather Forecast", "/v1/token-info": "Token Info", "/v1/payment-header": "Payment Header", "/v1/gas-fee": "Gas Fee", "/v1/native-balance": "Native Balance", "/v1/url-to-markdown": "URL to Markdown" };
   for (const [p, n] of Object.entries(want)) { assert.ok(ALIASES[p], p); assert.equal(SERVICE_NAMES[p], n); assert.ok(paidConfig(ENV, p).cdp, p); }
 });
+test("PayAPI-submitted aliases lead with their own phrase; sigrecover Bazaar example is a real matching signature (v0.3.12)", async () => {
+  const { ALIAS_COPY, SERVICE_NAMES } = await import("../src/searchcopy.js");
+  for (const [p, d] of Object.entries(ALIAS_COPY)) { assert.ok(ALIASES[p], p); assert.ok(DISCOVERY[p].description.startsWith(d), p); assert.ok(DISCOVERY[p].description.toLowerCase().startsWith(SERVICE_NAMES[p].toLowerCase().replace(" check", "")), p); }
+  assert.ok(DISCOVERY["/v1/fetch"].description.startsWith(SEARCH_COPY["/v1/fetch"].d)); // canonical copy untouched
+  const { sigrecover } = await import("../src/sig.js"); const { EXAMPLES } = await import("../src/x402.js");
+  const ex = EXAMPLES?.["/v1/sigrecover"]; if (ex) { const o = await sigrecover(ex); assert.equal(o.status, 200); assert.equal(o.body.matches, true); }
+  const r = await handle(new Request("https://w.test/v1/signature/recover?signature=0x7efdd023ec2f8769b3fb4e987ff4126a504ba641a7f9e62150cfe2f9866783040b40b68e8ad4f31a6984482ee8f6a80b1eac3cfe9c1bcb84abdaa6c26cc211211c&message=hello&expected=0xCD2a3d9F938E13CD947Ec05AbC7FE734Df8DD826"), { BEGGAR_DEMAND_TESTS_ENABLED: "true" });
+  assert.equal(r.status, 200); assert.equal((await r.json()).matches, true);
+});

@@ -55,7 +55,19 @@ export const SERVICE_NAMES = {
   "/v1/web-fetch": "Web Fetch", "/v1/crypto-news": "Crypto News", "/v1/weather-forecast": "Weather Forecast", "/v1/token-info": "Token Info",
   "/v1/payment-header": "Payment Header", "/v1/gas-fee": "Gas Fee", "/v1/native-balance": "Native Balance", "/v1/url-to-markdown": "URL to Markdown",
 };
-export function applyServiceNames(table) { for (const [p, n] of Object.entries(SERVICE_NAMES)) if (table[p]) table[p].serviceName = n; return table; }
+// Alias-specific description lead (24 Nov 22:10 run): the 16 PayAPI-submitted aliases get listed on Bazaar by PayAPI's canary payment, which snapshots
+// this description. Where the alias phrase was not the lead of the shared canonical copy, lead with it (description = 2x search weight). Same handler/price.
+export const ALIAS_COPY = {
+  "/v1/url-to-markdown": "URL to markdown API: give any public URL, get the web page as clean readable markdown with title, links and publish date (web fetch / fetch url / web page fetch). Read articles, docs and web pages without a browser. SSRF-safe, honours robots.txt, 1 MB / 8 s caps.",
+  "/v1/native-balance": "Native balance API (ETH balance / wallet balance / gas balance check): give up to 10 wallet addresses, get ETH/POL balance, USD value, tx count and active chains across Ethereum, Base, Optimism, Arbitrum and Polygon in one call. Check gas before sending.",
+  "/v1/token-security": "Token security check and honeypot check API before you buy or approve: rug-pull / contract risk scan - owner mint, blacklist, pause, changeable fees, max-tx, proxy upgradeability, renounced ownership - with a risk score and token safety verdict. Base, Ethereum, Optimism, Arbitrum, Polygon.",
+  "/v1/signature/recover": "Signature recover and verify signature API: recover the signer address of an Ethereum signature - personal_sign / EIP-191 messages, EIP-712 typed data (Permit, Permit2, orders) or a raw hash - and check it matches the expected address. Pure compute. ecrecover / signature recovery.",
+  "/v1/abi/decode": "ABI decode and calldata decoder API: paste transaction input data, get the decoded function name and arguments - auto-detects common ERC-20, NFT, Uniswap, permit, USDC EIP-3009 and Multicall selectors, or uses your ABI / signature; flags unlimited approvals. Pure compute. Decode transaction input / function selector.",
+  "/v1/crypto-price": "Crypto price and token price API: live USD crypto price for ETH, BTC, USDC, AERO, DEGEN, cbBTC, VIRTUAL or a contract address on Base or Ethereum, read from on-chain DEX pools (Uniswap v3, Aerodrome) with pool liquidity, cross-pool spread and a confidence flag. No API key.",
+  "/v1/gas-fee": "Gas fee and gas price API for Base, Ethereum, Optimism, Arbitrum and Polygon: current gas fee and gas price in gwei, next base fee, slow/standard/fast EIP-1559 maxFeePerGas + priority fee, congestion and trend, and the USD transaction cost of a transfer, USDC payment, swap or approve before you send.",
+};
+export function applyAliasCopy(table) { for (const [p, d] of Object.entries(ALIAS_COPY)) if (table[p]) table[p] = { ...table[p], description: d + PAYNOTE }; return table; }
+export function applyServiceNames(table) { for (const [p, n] of Object.entries(SERVICE_NAMES)) if (table[p]) table[p].serviceName = n; return applyAliasCopy(table); }
 export function searchDescription(path) { const c = SEARCH_COPY[path]; return c ? c.d + PAYNOTE : null; }
 export function applySearchCopy(table, { tags = true } = {}) {
   for (const [p, c] of Object.entries(SEARCH_COPY)) {
