@@ -57,3 +57,14 @@ test("new routes are paid 402 at $0.02 and discoverable", async () => {
   const PAID = { BEGGAR_DEMAND_TESTS_ENABLED: "true", X402_MODE: "mainnet", X402_MAINNET_ALLOWED: "true", X402_PAY_TO: "0x719227f384b66BFEF00093D6d8d32fA9dC2B40e7", X402_PRICE_USD: "0.02", X402_FACILITATOR_URL: "https://f.test" };
   for (const p of ["/v1/tokeninfo", "/v1/nftmeta", "/v1/txsummary", "/v1/batchdecode"]) { assert.ok(PAID_PATHS.has(p)); const r = await handle(new Request("https://w.test" + p, { method: "POST", body: "{}" }), PAID); assert.equal(r.status, 402, p); assert.equal((await r.json()).accepts[0].maxAmountRequired, "20000"); }
 });
+
+test("EIP-3009 transferWithAuthorization (x402 settlement) decodes; zero-hash placeholder -> labelled demo", async () => {
+  const { decodeCall, keccakHex } = await import("../src/evm.js");
+  assert.equal(keccakHex("transferWithAuthorization(address,address,uint256,uint256,uint256,bytes32,uint8,bytes32,bytes32)").slice(0, 10), "0xe3ee160e");
+  const W2 = (h) => String(h).replace(/^0x/, "").padStart(64, "0");
+  const d = "0xe3ee160e" + W2("171d8021b98c53dcbb3c9c30cbbbeb1b01850fca") + W2("719227f384b66bfef00093d6d8d32fa9dc2b40e7") + W2("4e20") + W2("0") + W2("ffffffff") + W2("ab") + W2("1b") + W2("01") + W2("02");
+  const dc = decodeCall(d); assert.equal(dc.decoded, true); assert.match(dc.function, /^transferWithAuthorization\(/); assert.match(dc.summary, /EIP-3009/);
+  const { DEMO_TX } = await import("../src/onchain.js"); assert.match(DEMO_TX, /^0x[0-9a-f]{64}$/);
+  let seen = null; mockRpc((c) => { seen = c.params[0]; return null; });
+  const z = (await txsummary({ tx_hash: "0x" + "0".repeat(64) })).body; assert.equal(z.demo, true); assert.equal(seen, DEMO_TX);
+});

@@ -103,11 +103,14 @@ export function summarizeReceipt(tx, rc, opts = {}) {
     o.headline = `${o.status}: ${o.method || "tx"} by ${o.from || "?"}${o.to_label ? " → " + o.to_label : ""}; ${transfers.length} transfer(s), ${approvals.length} approval(s), fee ${o.fee_native}`; }
   return o;
 }
+export const DEMO_TX = "0xf019e2c955b24d1524d60aabffc1792e97513808b69c05400ffdd27a6d040189"; // real Base EIP-3009 0.02 USDC x402 settlement
 export async function txsummary(a) {
   const h = String(a.tx_hash || a.hash || a.tx || "").trim(); const chain = chainKey(a.chain || a.network); if (!chain) return bad("chain: base (default), ethereum, base-sepolia, optimism, arbitrum, polygon");
   const sigs = list(a.sig || a.sigs);
   if (a.receipt) { const rc = typeof a.receipt === "string" ? JSON.parse(a.receipt) : a.receipt; const tx = a.transaction ? (typeof a.transaction === "string" ? JSON.parse(a.transaction) : a.transaction) : null; return { status: 200, body: { chain, live: false, source: "supplied", ...summarizeReceipt(tx, rc, { sigs }) } }; }
   if (!/^0x[0-9a-fA-F]{64}$/.test(h)) return bad("tx_hash (0x 32-byte) required, or supply receipt (+transaction) JSON for offline summary");
+  // The all-zero hash is the placeholder some directory listings still show as the example input; it can never be a real tx, so decode a real Base x402 USDC payment instead (labelled demo).
+  if (/^0x0{64}$/.test(h) && chain === "base") { const o = await txsummary({ ...a, tx_hash: DEMO_TX }); if (o.status === 200) o.body = { demo: true, demo_note: "0x000…000 is a placeholder example hash, so this decodes a real Base x402 USDC payment instead. Pass your own tx_hash (any chain=base|ethereum|optimism|arbitrum|polygon).", ...o.body }; return o; }
   try { const { results: [tx, rc], rpc } = await rpcBatch(chain, [["eth_getTransactionByHash", [h]], ["eth_getTransactionReceipt", [h]]]);
     if (!tx && !rc) return { status: 200, body: { chain, live: true, rpc, hash: h, found: false, note: "not found on this chain (wrong chain? try chain=ethereum)" } };
     return { status: 200, body: { chain, live: true, rpc, found: true, ...summarizeReceipt(tx, rc, { sigs }) } };
