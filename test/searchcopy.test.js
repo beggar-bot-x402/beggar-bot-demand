@@ -102,3 +102,22 @@ test("PayAPI-submitted aliases lead with their own phrase; sigrecover Bazaar exa
   const r = await handle(new Request("https://w.test/v1/signature/recover?signature=0x7efdd023ec2f8769b3fb4e987ff4126a504ba641a7f9e62150cfe2f9866783040b40b68e8ad4f31a6984482ee8f6a80b1eac3cfe9c1bcb84abdaa6c26cc211211c&message=hello&expected=0xCD2a3d9F938E13CD947Ec05AbC7FE734Df8DD826"), { BEGGAR_DEMAND_TESTS_ENABLED: "true" });
   assert.equal(r.status, 200); assert.equal((await r.json()).matches, true);
 });
+test("buyer-phrase aliases for remaining missed queries (v0.3.14) are CDP-settled with exact-phrase serviceName", async () => {
+  const fs = await import("node:fs");
+  const list = fs.readFileSync(new URL("../wrangler.toml", import.meta.url), "utf8").match(/X402_CDP_ROUTES = "([^"]+)"/)[1];
+  const ENV = { X402_MODE: "mainnet", X402_MAINNET_ALLOWED: "true", X402_PAY_TO: "0x719227f384b66BFEF00093D6d8d32fA9dC2B40e7", X402_PRICE_USD: "0.02", X402_FACILITATOR_URL: "https://fac.test", X402_CDP_ROUTES: list, CDP_API_KEY_ID: "k", CDP_API_KEY_SECRET: "s" };
+  const { SERVICE_NAMES, ALIASES, ALIAS_COPY } = await import("../src/searchcopy.js");
+  const want = { "/v1/ens-lookup": "ENS Lookup", "/v1/ens/lookup": "ENS Lookup", "/v1/nft-owner": "NFT Owner", "/v1/stablecoin-price": "Stablecoin Price" };
+  for (const [p, n] of Object.entries(want)) {
+    assert.equal(ALIASES[p], p === "/v1/stablecoin-price" ? "/v1/stablepeg" : p.includes("ens") ? "/v1/ens" : "/v1/nftmeta", p);
+    assert.equal(SERVICE_NAMES[p], n);
+    assert.ok(paidConfig(ENV, p).cdp, p);
+    assert.ok(ALIAS_COPY[p], p);
+    assert.ok(DISCOVERY[p].description.startsWith(ALIAS_COPY[p]), p);
+  }
+  const r = await handle(new Request("https://x.dev/v1/ens-lookup"), { BEGGAR_DEMAND_TESTS_ENABLED: "true", X402_MODE: "mainnet", X402_MAINNET_ALLOWED: "true", X402_PAY_TO: "0x719227f384b66BFEF00093D6d8d32fA9dC2B40e7", X402_PRICE_USD: "0.02", X402_FACILITATOR_URL: "https://fac.test", OPERATOR_NAME: "Beggar Bot" });
+  assert.equal(r.status, 402);
+  const v2 = JSON.parse(Buffer.from(r.headers.get("PAYMENT-REQUIRED"), "base64").toString());
+  assert.equal(v2.resource.serviceName, "ENS Lookup");
+  assert.equal((await r.json()).serviceName, "ENS Lookup");
+});

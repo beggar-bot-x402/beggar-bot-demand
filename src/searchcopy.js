@@ -54,6 +54,8 @@ export const SERVICE_NAMES = {
   "/v1/crypto-price": "Crypto Price", "/v1/wallet-balance": "Wallet Balance", "/v1/gas/price": "Gas Price", "/v1/wallet-portfolio": "Wallet Portfolio",
   "/v1/web-fetch": "Web Fetch", "/v1/crypto-news": "Crypto News", "/v1/weather-forecast": "Weather Forecast", "/v1/token-info": "Token Info",
   "/v1/payment-header": "Payment Header", "/v1/gas-fee": "Gas Fee", "/v1/native-balance": "Native Balance", "/v1/url-to-markdown": "URL to Markdown",
+  // 26 Nov: exact-phrase names for the remaining standard/wider misses (ens lookup, nft owner, stablecoin price) plus /v1/wallet/portfolio already named.
+  "/v1/ens-lookup": "ENS Lookup", "/v1/ens/lookup": "ENS Lookup", "/v1/nft-owner": "NFT Owner", "/v1/stablecoin-price": "Stablecoin Price",
 };
 // Alias-specific description lead (24 Nov 22:10 run): the 16 PayAPI-submitted aliases get listed on Bazaar by PayAPI's canary payment, which snapshots
 // this description. Where the alias phrase was not the lead of the shared canonical copy, lead with it (description = 2x search weight). Same handler/price.
@@ -65,6 +67,11 @@ export const ALIAS_COPY = {
   "/v1/abi/decode": "ABI decode and calldata decoder API: paste transaction input data, get the decoded function name and arguments - auto-detects common ERC-20, NFT, Uniswap, permit, USDC EIP-3009 and Multicall selectors, or uses your ABI / signature; flags unlimited approvals. Pure compute. Decode transaction input / function selector.",
   "/v1/crypto-price": "Crypto price and token price API: live USD crypto price for ETH, BTC, USDC, AERO, DEGEN, cbBTC, VIRTUAL or a contract address on Base or Ethereum, read from on-chain DEX pools (Uniswap v3, Aerodrome) with pool liquidity, cross-pool spread and a confidence flag. No API key.",
   "/v1/gas-fee": "Gas fee and gas price API for Base, Ethereum, Optimism, Arbitrum and Polygon: current gas fee and gas price in gwei, next base fee, slow/standard/fast EIP-1559 maxFeePerGas + priority fee, congestion and trend, and the USD transaction cost of a transfer, USDC payment, swap or approve before you send.",
+  "/v1/wallet/portfolio": "Wallet portfolio and wallet balance API: give a Base wallet address, get native ETH plus token balances of 24 top Base tokens (USDC, USDT, DAI, WETH, cbBTC, AERO, VIRTUAL) and any extra tokens you list, each priced in USD on-chain, with total portfolio value and account type.",
+  "/v1/ens-lookup": "ENS lookup and ENS resolve API: resolve a .eth name (vitalik.eth) to its address, or an address to its verified primary ENS name (reverse ENS / name to address), with owner, resolver, url and contenthash records plus homoglyph / zero-width spoofing flags.",
+  "/v1/ens/lookup": "ENS lookup and ENS resolve API: resolve a .eth name (vitalik.eth) to its address, or an address to its verified primary ENS name (reverse ENS / name to address), with owner, resolver, url and contenthash records plus homoglyph / zero-width spoofing flags.",
+  "/v1/nft-owner": "NFT owner and NFT metadata API: give an NFT contract and token id (ERC-721 or ERC-1155) on Base, Ethereum or other EVM chains, get the current NFT owner, name, image, attributes, tokenURI (IPFS/Arweave resolved), royalty and spam / missing-metadata flags.",
+  "/v1/stablecoin-price": "Stablecoin price and stablecoin peg API: live price and $1 peg deviation for USDT, USDC, DAI, USDe and other USD stablecoins, with depeg flag, mechanism, circulating supply and 1d/7d supply change; filter by symbols. Depeg monitor.",
 };
 export function applyAliasCopy(table) { for (const [p, d] of Object.entries(ALIAS_COPY)) if (table[p]) table[p] = { ...table[p], description: d + PAYNOTE }; return table; }
 export function applyServiceNames(table) { for (const [p, n] of Object.entries(SERVICE_NAMES)) if (table[p]) table[p].serviceName = n; return applyAliasCopy(table); }
@@ -95,6 +102,8 @@ export const ALIASES = {
   "/v1/crypto-price": "/v1/tokenprice", "/v1/wallet-balance": "/v1/nativebalances", "/v1/gas/price": "/v1/gasfee", "/v1/wallet-portfolio": "/v1/portfolio",
   "/v1/web-fetch": "/v1/fetch", "/v1/crypto-news": "/v1/cryptonews", "/v1/weather-forecast": "/v1/weather", "/v1/token-info": "/v1/tokeninfo",
   "/v1/payment-header": "/v1/paymentheader", "/v1/gas-fee": "/v1/gasfee", "/v1/native-balance": "/v1/nativebalances", "/v1/url-to-markdown": "/v1/fetch",
+  // 26 Nov: buyer-phrase aliases for the remaining missed queries (same handler/price; CDP-settled with the canonical).
+  "/v1/ens-lookup": "/v1/ens", "/v1/ens/lookup": "/v1/ens", "/v1/nft-owner": "/v1/nftmeta", "/v1/stablecoin-price": "/v1/stablepeg",
 };
 export const canonical = (p) => ALIASES[p] || p;
 export function addAliases(table, clone = (v) => ({ ...v })) { for (const [a, c] of Object.entries(ALIASES)) if (table[c] && !table[a]) table[a] = clone(table[c]); return table; }
