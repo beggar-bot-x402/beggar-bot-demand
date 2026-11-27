@@ -17,6 +17,7 @@ test("tokeninfo: live mock, impersonator flag, offline, 400s", async () => {
     if (d.startsWith(sel("totalSupply()"))) return "0x" + W("3b9aca00"); if (d.startsWith(sel("balanceOf(address)"))) return "0x" + W("1e8480"); return null; });
   const b = (await tokeninfo({ tokens: `${USDC},${FAKE}`, holder: P2 })).body; assert.equal(b.count, 2);
   assert.equal(b.tokens[0].symbol, "USDC"); assert.equal(b.tokens[0].total_supply, "1000"); assert.equal(b.tokens[0].holder_balance, "2"); assert.equal(b.tokens[0].verdict, "ok");
+  assert.ok(b.tokens[0].explorer_url.startsWith("https://basescan.org/token/"));
   assert.equal(b.tokens[1].verdict, "suspicious"); assert.ok(b.tokens[1].flags.includes("IMPERSONATES_MAJOR_SYMBOL_UNLABELED"));
   deny(); const o = (await tokeninfo({ token: USDC })).body; assert.equal(o.live, false); assert.equal(o.tokens[0].label, "USDC (Base)");
   assert.equal((await tokeninfo({})).status, 400); assert.equal((await tokeninfo({ token: "0x12" })).status, 400);

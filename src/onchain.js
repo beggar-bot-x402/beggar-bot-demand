@@ -8,6 +8,7 @@ const bad = (m) => ({ status: 400, body: { error: m } });
 const isA = (a) => typeof a === "string" && /^0x[0-9a-fA-F]{40}$/.test(a.trim());
 const ALIAS = { "8453": "base", "eip155:8453": "base", "1": "ethereum", mainnet: "ethereum", eth: "ethereum", "eip155:1": "ethereum", "84532": "base-sepolia", "10": "optimism", op: "optimism", "42161": "arbitrum", arb: "arbitrum", "137": "polygon" };
 export const chainKey = (c) => { const s = String(c ?? "base").trim().toLowerCase(); return RPCS[s] ? s : ALIAS[s] || null; };
+const TOKEN_EXPLORER = { base: "https://basescan.org/token/", ethereum: "https://etherscan.io/token/", optimism: "https://optimistic.etherscan.io/token/", arbitrum: "https://arbiscan.io/token/", polygon: "https://polygonscan.com/token/", "base-sepolia": "https://sepolia.basescan.org/token/" };
 const sel = (s) => keccakHex(s).slice(0, 10);
 const w32 = (v) => BigInt(v).toString(16).padStart(64, "0");
 const aw = (a) => a.toLowerCase().replace(/^0x/, "").padStart(64, "0");
@@ -35,7 +36,7 @@ export async function tokeninfo(a) {
   const per = holder ? 7 : 6; let res, rpc, live = true, err;
   try { ({ results: res, rpc } = await rpcBatch(chain, calls)); } catch (e) { live = false; err = String(e.message || e).slice(0, 160); }
   const tokens = toks.map((t, i) => {
-    const o = { address: checksum(t), label: label(t) }; if (!live) return o; const r = res.slice(i * per, i * per + per);
+    const o = { address: checksum(t), label: label(t), explorer_url: (TOKEN_EXPLORER[chain] || "https://basescan.org/token/") + checksum(t) }; if (!live) return o; const r = res.slice(i * per, i * per + per);
     const code = r[4]; if (!code || code === "0x") return { ...o, standard: "none", flags: ["NO_CONTRACT_CODE"], verdict: "not a token on this chain" };
     const dec = r[2] && r[2] !== "0x" ? Number(big(r[2])) : null, ts = r[3] && r[3] !== "0x" ? big(r[3]) : null, nft = r[5] && r[5].length >= 66 && big(r[5]) === 1n;
     Object.assign(o, { name: decodeStr(r[0]), symbol: decodeStr(r[1]), decimals: dec, total_supply_raw: ts?.toString() ?? null, total_supply: ts != null && dec != null && dec <= 77 ? fmtUnits(ts, dec) : null, code_bytes: (code.length - 2) / 2, standard: nft ? "erc721" : dec != null && ts != null ? "erc20" : "unknown" });
