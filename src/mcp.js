@@ -1236,7 +1236,7 @@ async function one(m, req, env, handle, priceUsd) {
   if (!m || m.jsonrpc !== "2.0" || typeof m.method !== "string") return err(m?.id ?? null, -32600, "invalid request");
   const id = m.id; if (id === undefined) return null; // notification
   switch (m.method) {
-    case "initialize": return ok(id, { protocolVersion: m.params?.protocolVersion || "2025-06-18", capabilities: { tools: { listChanged: false } }, serverInfo: { name: "beggar-bot", title: "Beggar Bot", version: "0.4.0" },
+    case "initialize": return ok(id, { protocolVersion: m.params?.protocolVersion || "2025-06-18", capabilities: { tools: { listChanged: false } }, serverInfo: { name: "beggar-bot", title: "Beggar Bot", version: "0.4.1" },
       instructions: `Paid tools cost $${priceUsd} USDC on Base via x402. Call once without payment to get the 402 requirements (result._meta["x402/error"].accepts), sign an EIP-3009 transferWithAuthorization, then retry with params._meta["x402/payment"] (x402 payment payload object or base64) or the X-PAYMENT header.` });
     case "ping": return ok(id, {});
     case "tools/list": return ok(id, { tools: mcpTools(priceUsd) });
@@ -1254,7 +1254,13 @@ async function one(m, req, env, handle, priceUsd) {
   if (t.method === "POST") init.body = JSON.stringify(args);
   let res; try { res = await handle(new Request(u, init), env); } catch (e) { return err(id, -32603, "internal error"); }
   const text = await res.text(); let body; try { body = JSON.parse(text); } catch { body = { raw: text }; }
-  if (res.status === 402) return ok(id, { isError: true, content: [{ type: "text", text: JSON.stringify(body) }], _meta: { "x402/error": body } });
+  if (res.status === 402) {
+    // x402 MCP transport v2: PaymentRequired (v2) in structuredContent and content[0].text; v1 body kept in _meta for older clients.
+    let v2 = null; const ph = res.headers.get("payment-required");
+    if (ph) { try { v2 = JSON.parse(decodeURIComponent(escape(atob(ph)))); } catch { v2 = null; } }
+    const pr2 = v2 && v2.accepts ? v2 : body;
+    return ok(id, { isError: true, structuredContent: pr2, content: [{ type: "text", text: JSON.stringify(pr2) }], _meta: { "x402/error": body, ...(v2 ? { "x402/payment-required": v2 } : {}) } });
+  }
   const meta = {}; const pr = res.headers.get("x-payment-response") || res.headers.get("payment-response");
   if (pr) { try { meta["x402/payment-response"] = JSON.parse(atob(pr)); } catch { meta["x402/payment-response"] = pr; } }
   return ok(id, { isError: !res.ok, content: [{ type: "text", text: JSON.stringify(body) }], structuredContent: body, ...(pr ? { _meta: meta } : {}) });

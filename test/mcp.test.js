@@ -23,3 +23,11 @@ test("mcp bad payment rejected via facilitator", async () => {
   } finally { globalThis.fetch = of; }
 });
 test("mcp unknown method", async () => { assert.equal((await (await rpc({ jsonrpc: "2.0", id: 5, method: "nope" })).json()).error.code, -32601); });
+test("mcp 402 follows x402 MCP transport v2 (structuredContent PaymentRequired + identical content text)", async () => {
+  const r = await (await rpc({ jsonrpc: "2.0", id: 6, method: "tools/call", params: { name: "risk_score", arguments: { address: "0x" + "a".repeat(40) } } })).json();
+  const sc = r.result.structuredContent;
+  assert.equal(r.result.isError, true); assert.equal(sc.x402Version, 2);
+  assert.equal(sc.accepts[0].payTo, env.X402_PAY_TO); assert.equal(sc.accepts[0].amount, "20000"); assert.equal(sc.accepts[0].network, "eip155:8453");
+  assert.equal(r.result.content[0].text, JSON.stringify(sc));
+  assert.equal(r.result._meta["x402/error"].accepts[0].maxAmountRequired, "20000");
+});
