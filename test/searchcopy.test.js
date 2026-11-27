@@ -121,3 +121,14 @@ test("buyer-phrase aliases for remaining missed queries (v0.3.14) are CDP-settle
   assert.equal(v2.resource.serviceName, "ENS Lookup");
   assert.equal((await r.json()).serviceName, "ENS Lookup");
 });
+test("every alias inherits its canonical route's buyer-phrase tags, never generic beggar-bot tags (v0.3.16)", async () => {
+  await import("../src/manifests.js");
+  for (const [a, c] of Object.entries(ALIASES)) {
+    if (!DISCOVERY[c]) continue;
+    assert.ok(DISCOVERY[a], a);
+    assert.notEqual(DISCOVERY[a].tags?.[0], "beggar-bot", a);
+    assert.deepEqual(DISCOVERY[a].tags, DISCOVERY[c].tags, a);
+  }
+  assert.deepEqual(DISCOVERY["/v1/signature/recover"].tags, SEARCH_COPY["/v1/sigrecover"].t.slice(0, 5));
+  assert.deepEqual(DISCOVERY["/v1/abi/decode"].tags, SEARCH_COPY["/v1/abidecode"].t.slice(0, 5));
+});
