@@ -23,7 +23,10 @@ X402_CDP_ROUTES = "/v1/ens,/v1/txstatus,/v1/gasfee,/v1/tokenprice,/v1/tokeninfo,
 PAY_TEST_PAGE = "true"   # serves /pay-test (same-origin; no CORS_PREFLIGHT needed)
 
 [triggers]
-crons = ["17 3 * * *"]   # daily 30-day log retention
+crons = ["17 * * * *"]   # hourly: 30-day log retention + dormant bucket $100 milestone check (no-op until BUCKET_WEBHOOK_URL is set)
+# Optional webhook secrets (wrangler secret put; leave unset to stay dormant):
+#   SETTLEMENT_WEBHOOK_URL, SETTLEMENT_WEBHOOK_SECRET, SETTLEMENT_WEBHOOK_HEADER (default Authorization), SETTLEMENT_WEBHOOK_SCHEME (default Bearer)
+#   BUCKET_WEBHOOK_URL, BUCKET_WEBHOOK_SECRET, BUCKET_WEBHOOK_HEADER (default Authorization), BUCKET_WEBHOOK_SCHEME (default Bearer)
 
 [[d1_databases]]
 binding = "DB"

@@ -161,6 +161,7 @@ import { subtitle } from "./subtitle.js";
 import { imgmeta, avmeta, qr } from "./media.js";
 import { canonical } from "./searchcopy.js";
 import { paidConfig, challenge, requirements, requirementsV2, v2Headers, decode, verifyPayment, settlePayment, PAID_PATHS, x402BodyPreference, bazaarV2 } from "./x402.js";
+import { enqueueCdpSettlement, checkBucketMilestone } from "./webhooks.js";
 
 const J = (obj, status = 200, extra = {}) => new Response(JSON.stringify(obj), { status, headers: { "content-type": "application/json", "access-control-allow-origin": "*", ...extra } });
 
@@ -302,11 +303,14 @@ async function paywall(env, req, url) {
   req.__pay = { cfg, payload, reqs, v1reqs, version, resource, desc, from, self: selfPayers.includes(from) }; return null;
 }
 
-export async function scheduled(event, env) {
+export async function scheduled(event, env, ctx) {
   if (env.DB) await env.DB.prepare("DELETE FROM calls WHERE ts < ?").bind(new Date(Date.now() - 30 * 864e5).toISOString()).run();
+  const mile = checkBucketMilestone(env);
+  if (ctx && typeof ctx.waitUntil === "function") ctx.waitUntil(Promise.resolve(mile).catch(() => {}));
+  else await Promise.resolve(mile).catch(() => {});
 }
 
-export async function handle(req, env) {
+export async function handle(req, env, ctx) {
   const url = new URL(req.url), started = Date.now();
   const ip = req.headers.get("cf-connecting-ip") || "";
   const ipNet = ip.includes(".") ? ip.split(".").slice(0, 3).join(".") : ip.split(":").slice(0, 3).join(":");
@@ -1047,7 +1051,10 @@ export async function handle(req, env) {
       const st = await settlePayment(req.__pay.cfg, req.__pay.payload, req.__pay.reqs, req.__pay.version);
       if (env.DB) { try { await env.DB.prepare("INSERT INTO payments (ts,route,network,payer,amount_atomic,tx,ok,payment_class) VALUES (?,?,?,?,?,?,?,?)").bind(new Date().toISOString(), (req.__alias || url.pathname), req.__pay.cfg.network, req.__pay.from, req.__pay.cfg.atomic, st.tx || "", st.ok ? 1 : 0, req.__pay.self ? "SELF_GENERATED" : "EXTERNAL").run(); } catch {} }
       const P = req.__pay;
-      if (st.ok) { res = new Response(res.body, res); res.headers.set(P.version === 2 ? "payment-response" : "x-payment-response", st.header); res.headers.set("access-control-expose-headers", P.version === 2 ? "PAYMENT-RESPONSE" : "x-payment-response"); }
+      if (st.ok) {
+        res = new Response(res.body, res); res.headers.set(P.version === 2 ? "payment-response" : "x-payment-response", st.header); res.headers.set("access-control-expose-headers", P.version === 2 ? "PAYMENT-RESPONSE" : "x-payment-response");
+        if (P.cfg.cdp) enqueueCdpSettlement(ctx, env, { route: req.__alias || url.pathname, amount_usdc: Number((Number(P.cfg.atomic) / 1e6).toFixed(6)), payer: P.from, tx_hash: st.tx || "", network: P.cfg.network, settled_at_iso: new Date().toISOString() });
+      }
       else res = J({ x402Version: 1, error: "settlement_failed", reason: st.reason, accepts: [P.v1reqs] }, 402, v2Headers(P.cfg, P.resource, P.desc, "settlement_failed: " + st.reason));
     }
   }
