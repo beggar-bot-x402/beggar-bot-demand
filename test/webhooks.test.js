@@ -241,7 +241,7 @@ test("first observation already past two multiples fires each once, then schedul
   } finally { f.restore(); }
 });
 
-test("all 646 paid routes still return 402 unpaid; health is 0.3.19", async () => {
+test("all 646 paid routes still return 402 unpaid; health is 0.3.20", async () => {
   const env = { BEGGAR_DEMAND_TESTS_ENABLED: "true", X402_MODE: "mainnet", X402_MAINNET_ALLOWED: "true", X402_PAY_TO: PAY, X402_PRICE_USD: "0.02", X402_FACILITATOR_URL: "https://fac.test", OPERATOR_NAME: "Beggar Bot" };
   assert.equal(PAID_PATHS.size, 646);
   const failed = [];
@@ -251,7 +251,7 @@ test("all 646 paid routes still return 402 unpaid; health is 0.3.19", async () =
   }
   assert.deepEqual(failed, []);
   const h = await (await handle(new Request("https://x.dev/health"), env)).json();
-  assert.equal(h.version, "0.3.19");
+  assert.equal(h.version, "0.3.20");
   assert.equal(h.paid_routes, 646);
   const v = await handle(new Request("https://x.dev/v1/receipt/verify", { method: "POST", body: "{}" }), env);
   assert.notEqual(v.status, 402);
