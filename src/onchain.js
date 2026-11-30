@@ -4,6 +4,7 @@
 import { keccakHex, checksum, decodeCall } from "./evm.js";
 import { decodeLog } from "./evmlog.js";
 import { rpcBatch, RPCS, LABELS } from "./walletintel.js";
+import { safeUrl } from "./lib.js";
 const bad = (m) => ({ status: 400, body: { error: m } });
 const isA = (a) => typeof a === "string" && /^0x[0-9a-fA-F]{40}$/.test(a.trim());
 const ALIAS = { "8453": "base", "eip155:8453": "base", "1": "ethereum", mainnet: "ethereum", eth: "ethereum", "eip155:1": "ethereum", "84532": "base-sepolia", "10": "optimism", op: "optimism", "42161": "arbitrum", arb: "arbitrum", "137": "polygon" };
@@ -59,6 +60,28 @@ export function normUri(u, id) {
   else if (/^https?:\/\//.test(s)) { o.scheme = s.startsWith("https") ? "https" : "http"; o.centralized = true; const m = s.match(/\/ipfs\/(.+)$/); if (m) o.ipfs_path = m[1]; }
   else o.scheme = "unknown"; return o;
 }
+// 30 Nov: resolve off-chain NFT metadata JSON (ipfs://, ar://, https tokenURI) so buyers get name/description/image/attributes, not just a gateway link.
+// Public https only (safeUrl SSRF guard), 256 KB cap, ~5 s total; failure leaves metadata_uri as before plus fetch_error (never a 5xx).
+// ipfs.io / dweb.link now 429/403 automated clients (30 Nov check); filebase + 4everland answered in <0.2 s, pinata in 4-7 s.
+const NFT_GW = ["https://ipfs.filebase.io/ipfs/", "https://4everland.io/ipfs/", "https://gateway.pinata.cloud/ipfs/", "https://ipfs.io/ipfs/"];
+export function nftJsonShape(j) { return { name: typeof j.name === "string" ? j.name.slice(0, 300) : j.name, description: typeof j.description === "string" ? j.description.slice(0, 500) : undefined, image: j.image ? normUri(String(j.image)) : (j.image_url ? normUri(String(j.image_url)) : undefined), animation_url: typeof j.animation_url === "string" ? j.animation_url.slice(0, 300) : undefined, external_url: typeof j.external_url === "string" ? j.external_url.slice(0, 300) : undefined, attributes: Array.isArray(j.attributes) ? j.attributes.slice(0, 50) : (Array.isArray(j.traits) ? j.traits.slice(0, 50) : undefined) }; }
+export async function fetchNftJson(m) {
+  const urls = m.scheme === "ipfs" ? NFT_GW.map((g) => m.gateway.replace("https://ipfs.io/ipfs/", g)) : m.scheme === "arweave" ? [m.gateway] : /^https?$/.test(m.scheme || "") ? [m.raw] : [];
+  const deadline = Date.now() + 5000; let err = null;
+  for (const u0 of urls) {
+    const u = safeUrl(u0); if (!u) { err = "metadata url not public https"; continue; }
+    const left = deadline - Date.now(); if (left < 300) break;
+    try {
+      const r = await fetch(u.href, { headers: { accept: "application/json", "user-agent": "BeggarBot-Fetch/1.0" }, redirect: "follow", signal: AbortSignal.timeout(Math.min(left, 3500)) });
+      if (!r.ok) { err = "http " + r.status; continue; }
+      if (Number(r.headers.get("content-length") || 0) > 262144) { err = "metadata over 256 KB"; break; }
+      const txt = await r.text(); if (txt.length > 262144) { err = "metadata over 256 KB"; break; }
+      const j = JSON.parse(txt); if (!j || typeof j !== "object" || Array.isArray(j)) { err = "metadata is not a JSON object"; break; }
+      m.json = nftJsonShape(j); m.fetched_from = u.href; delete m.fetch_error; return m;
+    } catch (e) { err = String(e?.message || e).slice(0, 120); }
+  }
+  if (urls.length) m.fetch_error = err || "metadata fetch timed out"; return m;
+}
 export async function nftmeta(a) {
   const c = String(a.contract || a.collection || a.address || "").trim(); if (!isA(c)) return bad("contract (0x collection address) required");
   const idS = String(a.token_id ?? a.tokenId ?? a.id ?? "").trim(); if (!/^(0x[0-9a-f]{1,64}|\d{1,78})$/i.test(idS)) return bad("token_id (decimal or 0x hex) required"); const id = BigInt(idS);
@@ -77,6 +100,7 @@ export async function nftmeta(a) {
     if (r[7] && r[7].length >= 130) { const x = r[7].slice(2); const rec = "0x" + x.slice(24, 64), bps = Number(BigInt("0x" + x.slice(64, 128))); out.royalty = { receiver: checksum(rec), bps, percent: bps / 100 }; }
     if (r[8] && r[8] !== "0x") out.total_supply = big(r[8]).toString();
     if (holder && r[9] && r[9] !== "0x") { out.holder_balance = big(r[9]).toString(); out.holder_owns = big(r[9]) > 0n; }
+    if (out.metadata_uri && !out.metadata_uri.json && !/^(0|false|no)$/i.test(String(a.fetch_metadata ?? ""))) await fetchNftJson(out.metadata_uri);
     const f = []; if (out.metadata_uri?.centralized) f.push("CENTRALIZED_METADATA_HTTP"); if (!uri) f.push("NO_TOKEN_URI"); if ([out.name, out.symbol, out.metadata_uri?.json?.name].some((s) => s && SUSPECT.test(s))) f.push("SPAM_LIKE_NAME_OR_URL"); if (out.exists === false) f.push("TOKEN_NOT_FOUND"); out.flags = f;
   } catch (e) { out.live = false; out.rpc_error = String(e.message || e).slice(0, 160); out.note = "public RPC unreachable; ids only"; }
   return { status: 200, body: out };

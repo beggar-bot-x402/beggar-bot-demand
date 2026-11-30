@@ -69,3 +69,20 @@ test("EIP-3009 transferWithAuthorization (x402 settlement) decodes; zero-hash pl
   let seen = null; mockRpc((c) => { seen = c.params[0]; return null; });
   const z = (await txsummary({ tx_hash: "0x" + "0".repeat(64) })).body; assert.equal(z.demo, true); assert.equal(seen, DEMO_TX);
 });
+test("nftmeta: fetches off-chain ipfs metadata JSON (30 Nov), falls back to gateway 2, opt-out, never 5xx", async () => {
+  const { fetchNftJson } = await import("../src/onchain.js");
+  const rpcFn = (c) => { const d = c.params[0].data;
+    if (d.startsWith(sel("supportsInterface(bytes4)"))) return "0x" + W(d.slice(10).startsWith("80ac58cd") ? "1" : "0"); if (d.startsWith(sel("ownerOf(uint256)"))) return "0x" + W(P2.slice(2));
+    if (d.startsWith(sel("tokenURI(uint256)"))) return S("ipfs://QmMeta/7"); return null; };
+  const seen = [];
+  globalThis.fetch = async (u, o) => { if (o && o.body) { const calls = JSON.parse(o.body); return new Response(JSON.stringify(calls.map((c) => ({ jsonrpc: "2.0", id: c.id, result: rpcFn(c) })))); }
+    seen.push(String(u)); if (String(u).startsWith("https://ipfs.filebase.io/")) return new Response("busy", { status: 504 });
+    return new Response(JSON.stringify({ name: "Thing #7", description: "d", image: "ipfs://QmImg", attributes: [{ trait_type: "Hat", value: "Red" }] }), { headers: { "content-type": "application/json" } }); };
+  const b = (await nftmeta({ contract: USDC, token_id: "7" })).body;
+  assert.equal(b.metadata_uri.json.name, "Thing #7"); assert.equal(b.metadata_uri.json.attributes[0].value, "Red"); assert.equal(b.metadata_uri.json.image.gateway, "https://ipfs.io/ipfs/QmImg");
+  assert.equal(b.metadata_uri.fetched_from, "https://4everland.io/ipfs/QmMeta/7"); assert.deepEqual(seen, ["https://ipfs.filebase.io/ipfs/QmMeta/7", "https://4everland.io/ipfs/QmMeta/7"]);
+  seen.length = 0; const n = (await nftmeta({ contract: USDC, token_id: "7", fetch_metadata: "false" })).body; assert.equal(n.metadata_uri.json, undefined); assert.equal(seen.length, 0);
+  const priv = await fetchNftJson({ raw: "https://127.0.0.1/x.json", scheme: "https", centralized: true }); assert.equal(priv.json, undefined); assert.match(priv.fetch_error, /not public/);
+  const plain = await fetchNftJson({ raw: "http://example.com/1", scheme: "http" }); assert.match(plain.fetch_error, /not public/);
+  globalThis.fetch = async () => { throw new Error("offline"); }; const off = await fetchNftJson({ raw: "ar://abc", scheme: "arweave", gateway: "https://arweave.net/abc" }); assert.match(off.fetch_error, /offline/);
+});
