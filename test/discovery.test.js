@@ -56,3 +56,21 @@ test("llms.txt and agent-card mention compact openapi + health", async () => {
   assert.ok(card["x-full-catalog"].openapi_compact.includes("compact"));
   assert.ok(card["x-full-catalog"].health.includes("/health"));
 });
+
+test("openapi contact email and agent-card MCP pointer help auto-discovery", async () => {
+  const full = await (await handle(new Request("https://x.dev/openapi.json"), ENV)).json();
+  assert.equal(full.info.version, "0.3.22");
+  assert.equal(full.info.contact.email, "beggarbot@mail.grokbot.com");
+  assert.ok(full.info.contact.url.includes("/llms.txt"));
+  const llms = await (await handle(new Request("https://x.dev/llms.txt"), ENV)).text();
+  assert.match(llms, /Connect an agent/);
+  assert.match(llms, /"mcpServers"/);
+  assert.match(llms, /https:\/\/x\.dev\/mcp/);
+  const card = await (await handle(new Request("https://x.dev/.well-known/agent.json"), ENV)).json();
+  assert.equal(card.iconUrl, "https://x.dev/favicon.png");
+  assert.equal(card["x-mcp"].url, "https://x.dev/mcp");
+  assert.equal(card["x-full-catalog"].mcp, "https://x.dev/mcp");
+  const mcpj = await (await handle(new Request("https://x.dev/.well-known/mcp.json"), ENV)).json();
+  assert.equal(mcpj.version, "0.3.22");
+  assert.equal(mcpj.url, "https://x.dev/mcp");
+});

@@ -1236,8 +1236,12 @@ async function one(m, req, env, handle, priceUsd) {
   if (!m || m.jsonrpc !== "2.0" || typeof m.method !== "string") return err(m?.id ?? null, -32600, "invalid request");
   const id = m.id; if (id === undefined) return null; // notification
   switch (m.method) {
-    case "initialize": return ok(id, { protocolVersion: m.params?.protocolVersion || "2025-06-18", capabilities: { tools: { listChanged: false } }, serverInfo: { name: "beggar-bot", title: "Beggar Bot", version: "0.4.1" },
-      instructions: `Paid tools cost $${priceUsd} USDC on Base via x402. Call once without payment to get the 402 requirements (result._meta["x402/error"].accepts), sign an EIP-3009 transferWithAuthorization, then retry with params._meta["x402/payment"] (x402 payment payload object or base64) or the X-PAYMENT header.` });
+    case "initialize": {
+      const origin = new URL(req.url).origin;
+      return ok(id, { protocolVersion: m.params?.protocolVersion || "2025-06-18", capabilities: { tools: { listChanged: false } },
+        serverInfo: { name: "beggar-bot", title: "Beggar Bot", version: "0.3.22", websiteUrl: origin, description: "600+ pay-per-call data APIs for AI agents, $0.02 USDC on Base via x402 (token prices, wallet balances, gas, ENS, web fetch, and more). No API key.", icons: [{ src: origin + "/favicon.png", mimeType: "image/png" }] },
+        instructions: `600+ paid tools at $${priceUsd} USDC on Base via x402. Docs: ${origin}/llms.txt. Call once without payment to get the 402 requirements (result._meta["x402/error"].accepts), sign an EIP-3009 transferWithAuthorization, then retry with params._meta["x402/payment"] (x402 payment payload object or base64) or the X-PAYMENT header.` });
+    }
     case "ping": return ok(id, {});
     case "tools/list": return ok(id, { tools: mcpTools(priceUsd) });
     case "tools/call": break;
