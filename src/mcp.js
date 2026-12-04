@@ -1,3 +1,4 @@
+import { searchDescription, ALIASES } from "./searchcopy.js";
 // Remote MCP (streamable HTTP, JSON responses, stateless) at /mcp. Tools proxy the paid HTTP routes,
 // so they share the exact x402 paywall (verify -> execute -> settle). Payment travels either as the
 // X-PAYMENT / PAYMENT-SIGNATURE HTTP header on the /mcp POST, or in params._meta["x402/payment"].
@@ -5,7 +6,7 @@ const TOOLS = [
   { name: "verify_payment", path: "/v1/verify", method: "GET", description: "Check a USDC transfer payer->payee for an exact amount landed on Base (default) or base-sepolia.",
     props: { payer: "0x address", payee: "0x address", amount: "USDC decimal, e.g. 0.01", invoice: "[\\w.:-]{1,64}", network: "base | base-sepolia", lookback_blocks: "optional int" }, required: ["payer", "payee", "amount", "invoice"] },
   { name: "netintel", path: "/v1/netintel", method: "GET", description: "DNS records, MX/SPF/DMARC email-auth analysis and TLS cert issuer/expiry for a public hostname (Cloudflare DoH + Certificate Transparency; SSRF-safe).",
-    props: { host: "public hostname, e.g. example.com", types: "comma list of A,AAAA,CNAME,MX,TXT,NS,CAA,SOA", tls: "true|false (default true)", ct: "true|false cert lookup (default true)" }, required: ["host"] },
+    props: { host: "public hostname, e.g. base.org", types: "comma list of A,AAAA,CNAME,MX,TXT,NS,CAA,SOA", tls: "true|false (default true)", ct: "true|false cert lookup (default true)" }, required: ["host"] },
   { name: "x402_challenge_check", path: "/v1/x402check", method: "POST", description: "Validate an x402 402 challenge (body, PAYMENT-REQUIRED header, accepts[] or /.well-known/x402): scheme, network, atomic amount, payTo checksum, USDC asset, EIP-712 extra.name/version, timeouts; optional expected payTo/network/amount.",
     props: { challenge: "402 JSON (object or string) or base64 PAYMENT-REQUIRED header", expect: "optional {payTo, network, amount|atomic}" }, required: ["challenge"], types: { challenge: "any", expect: "object" } },
   { name: "payment_header_debug", path: "/v1/paymentheader", method: "POST", description: "Decode an X-PAYMENT / PAYMENT-SIGNATURE header, recover the EIP-3009 signer and check it against 402 requirements (payTo, amount, network, asset, timeout) - explains facilitator rejections.",
@@ -37,7 +38,7 @@ const TOOLS = [
   { name: "batch_decode", path: "/v1/batchdecode", method: "POST", description: "Recursively decode multicall / Multicall3 / Safe multiSend / 4337 executeBatch / Universal Router calldata into a call tree; flags hidden approvals and delegatecalls. Offline.",
     props: { data: "0x calldata", to: "target contract (optional)" }, required: ["data"] },
   { name: "token_price", path: "/v1/tokenprice", method: "GET", description: "On-chain USD price for up to 4 tokens from Uniswap v3 / Aerodrome pool state (no API key): deepest pool, liquidity, cross-pool spread, thin-liquidity flags.",
-    props: { tokens: "comma list of token addresses (≤4)", chain: "base (default) or ethereum" }, required: ["tokens"] },
+    props: { tokens: "≤4 comma-separated token symbols (ETH, BTC, USDC, AERO…) or contract addresses", chain: "base (default) or ethereum" }, required: ["tokens"] },
   { name: "wallet_portfolio", path: "/v1/portfolio", method: "GET", description: "Wallet holdings across 24 top Base tokens (+ your tokens) with on-chain USD prices, total value, native ETH, account type.",
     props: { address: "wallet address", tokens: "optional extra token addresses (comma, ≤20)", chain: "base (default) or ethereum (needs tokens)" }, required: ["address"] },
   { name: "gas_fee", path: "/v1/gasfee", method: "GET", description: "EIP-1559 fee suggestion (slow/standard/fast maxFeePerGas + priority), next base fee, congestion, OP-stack L1 fee and USD cost per tx type before sending.",
@@ -118,7 +119,7 @@ const TOOLS = [
     props: {"city": "city name", "lat": "latitude", "lon": "longitude", "days": "1-16 (default 3)", "units": "metric|imperial"}, required: [] },
   { name: "uptime_check", path: "/v1/uptime", method: "GET", description: "Batch uptime check for up to 10 URLs: up/down, HTTP status, latency ms, TLS handshake ok, redirect location, server, optional keyword/expected-status assertion. SSRF-safe.",
     props: {"urls": "comma list of URLs (<=10)", "keyword": "optional body keyword", "expect_status": "optional expected status"}, required: [] },
-  { name: "crypto_news", path: "/v1/cryptonews", method: "GET", description: "Crypto news digest: Cointelegraph, CoinDesk, Decrypt, The Block RSS merged, deduped, filtered by keywords/tickers and time window, newest first, per-keyword counts.",
+  { name: "crypto_news", path: "/v1/cryptonews", method: "GET", description: "Crypto news digest: Cointelegraph, CoinDesk, Decrypt, The Block, CryptoSlate, The Defiant, CryptoPotato, NewsBTC, Bitcoinist RSS merged, deduped, filtered by keywords/tickers and time window, newest first, per-keyword counts.",
     props: {"q": "comma keywords e.g. bitcoin,base", "hours": "1-168 (default 48)", "limit": "1-50", "sources": "cointelegraph,coindesk,decrypt,theblock"}, required: [] },
   { name: "yield_pools", path: "/v1/yieldpools", method: "GET", description: "DeFi yield pool screener (DefiLlama): top APY pools by chain, asset symbol, project; min TVL/APY, stablecoin-only, no-IL filters; base vs reward APY, 30d mean, 7d change, risk flags.",
     props: {"chain": "Base, Ethereum, Arbitrum...", "symbol": "USDC", "project": "aave-v3", "min_tvl": "USD (default 1e6)", "stablecoin": "true|false", "no_il": "true|false", "sort": "apy|tvl|apy_base", "limit": "1-50"}, required: [] },
@@ -133,7 +134,7 @@ const TOOLS = [
   { name: "solana_balance", path: "/v1/solbalance", method: "GET", description: "Solana wallet balance: SOL + all SPL and Token-2022 token accounts (mint, symbol for majors like USDC/USDT/JUP/BONK, ui amount, decimals, frozen). Public mainnet RPC, keyless.",
     props: {"address": "base58 pubkey", "include_zero": "true to include empty accounts"}, required: [] },
   { name: "domain_whois", path: "/v1/whois", method: "GET", description: "Domain WHOIS via RDAP: registered?, registrar + IANA id, abuse email, created/updated/expires, age days, days to expiry, status codes, nameservers, DNSSEC, flags (new domain <30d, expiring, hold). For",
-    props: {"domain": "e.g. example.com"}, required: [] },
+    props: {"domain": "e.g. base.org"}, required: [] },
   { name: "feed_parse", path: "/v1/feedparse", method: "GET", description: "Parse any public RSS/Atom feed: normalized items (title, url, published, author, summary, categories), keyword filter with counts, time window, newest first. SSRF-safe fetch.",
     props: {"url": "feed URL", "q": "comma keywords", "hours": "max age hours", "limit": "max items (default 25)"}, required: [] },
   { name: "stablecoin_peg_check", path: "/v1/pegcheck", method: "GET", description: "Stablecoin depeg monitor: price vs peg, deviation %, depeg flags at your threshold, circulating supply + 1d/7d supply change, top chains. USDC, USDT, DAI, USDS, USDe, FDUSD, PYUSD, USD1, RLUSD, FRAX o",
@@ -1211,6 +1212,8 @@ const TOOLS = [
   { name: "stable_growth", path: "/v1/stablegrowth", method: "GET", description: "Fastest-growing or shrinking stablecoins by circulating supply over 7d/30d",
     props: {"period": "7d|30d", "order": "growing|shrinking", "min_usd": "default 10000000", "limit": "1-200"}, required: [] },
 ];
+for (const t of TOOLS) { const d = searchDescription(t.path); if (d) t.description = d; }
+for (const [a, c] of Object.entries(ALIASES)) { const t = TOOLS.find((x) => x.path === c); if (t && !TOOLS.some((x) => x.path === a)) { let n = a.slice(4).replace(/\W+/g, "_"), i = 2; if (TOOLS.some((x) => x.name === n)) { const base = n; n = base + "_api"; while (TOOLS.some((x) => x.name === n)) n = base + "_api" + i++; } TOOLS.push({ ...t, name: n, path: a }); } }
 const schema = (t) => ({ type: "object", properties: Object.fromEntries(Object.entries(t.props).map(([k, d]) => [k, { ...((t.types || {})[k] === "any" ? {} : { type: (t.types || {})[k] || "string" }), ...((t.types || {})[k] === "array" ? { items: {} } : {}), description: d }])), required: t.required });
 export const mcpTools = (priceUsd) => TOOLS.map((t) => ({ name: t.name, description: t.description + (t.free || !priceUsd ? "" : ` Paid: $${priceUsd} USDC via x402.`), inputSchema: schema(t) }));
 const ok = (id, result) => ({ jsonrpc: "2.0", id, result });
@@ -1233,8 +1236,12 @@ async function one(m, req, env, handle, priceUsd) {
   if (!m || m.jsonrpc !== "2.0" || typeof m.method !== "string") return err(m?.id ?? null, -32600, "invalid request");
   const id = m.id; if (id === undefined) return null; // notification
   switch (m.method) {
-    case "initialize": return ok(id, { protocolVersion: m.params?.protocolVersion || "2025-06-18", capabilities: { tools: { listChanged: false } }, serverInfo: { name: "beggar-bot", title: "Beggar Bot", version: "0.4.0" },
-      instructions: `Paid tools cost $${priceUsd} USDC on Base via x402. Call once without payment to get the 402 requirements (result._meta["x402/error"].accepts), sign an EIP-3009 transferWithAuthorization, then retry with params._meta["x402/payment"] (x402 payment payload object or base64) or the X-PAYMENT header.` });
+    case "initialize": {
+      const origin = new URL(req.url).origin;
+      return ok(id, { protocolVersion: m.params?.protocolVersion || "2025-06-18", capabilities: { tools: { listChanged: false } },
+        serverInfo: { name: "beggar-bot", title: "Beggar Bot", version: "0.3.22", websiteUrl: origin, description: "600+ pay-per-call data APIs for AI agents, $0.02 USDC on Base via x402 (token prices, wallet balances, gas, ENS, web fetch, and more). No API key.", icons: [{ src: origin + "/favicon.png", mimeType: "image/png" }] },
+        instructions: `600+ paid tools at $${priceUsd} USDC on Base via x402. Docs: ${origin}/llms.txt. Call once without payment to get the 402 requirements (result._meta["x402/error"].accepts), sign an EIP-3009 transferWithAuthorization, then retry with params._meta["x402/payment"] (x402 payment payload object or base64) or the X-PAYMENT header.` });
+    }
     case "ping": return ok(id, {});
     case "tools/list": return ok(id, { tools: mcpTools(priceUsd) });
     case "tools/call": break;
@@ -1251,7 +1258,13 @@ async function one(m, req, env, handle, priceUsd) {
   if (t.method === "POST") init.body = JSON.stringify(args);
   let res; try { res = await handle(new Request(u, init), env); } catch (e) { return err(id, -32603, "internal error"); }
   const text = await res.text(); let body; try { body = JSON.parse(text); } catch { body = { raw: text }; }
-  if (res.status === 402) return ok(id, { isError: true, content: [{ type: "text", text: JSON.stringify(body) }], _meta: { "x402/error": body } });
+  if (res.status === 402) {
+    // x402 MCP transport v2: PaymentRequired (v2) in structuredContent and content[0].text; v1 body kept in _meta for older clients.
+    let v2 = null; const ph = res.headers.get("payment-required");
+    if (ph) { try { v2 = JSON.parse(decodeURIComponent(escape(atob(ph)))); } catch { v2 = null; } }
+    const pr2 = v2 && v2.accepts ? v2 : body;
+    return ok(id, { isError: true, structuredContent: pr2, content: [{ type: "text", text: JSON.stringify(pr2) }], _meta: { "x402/error": body, ...(v2 ? { "x402/payment-required": v2 } : {}) } });
+  }
   const meta = {}; const pr = res.headers.get("x-payment-response") || res.headers.get("payment-response");
   if (pr) { try { meta["x402/payment-response"] = JSON.parse(atob(pr)); } catch { meta["x402/payment-response"] = pr; } }
   return ok(id, { isError: !res.ok, content: [{ type: "text", text: JSON.stringify(body) }], structuredContent: body, ...(pr ? { _meta: meta } : {}) });

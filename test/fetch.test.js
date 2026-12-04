@@ -35,7 +35,7 @@ test("extract markdown/title/links/date", () => {
 });
 test("/v1/fetch GET + POST + redirect + UA", async () => {
   const [s, j] = await call("/v1/fetch?url=" + encodeURIComponent("https://site.test/r"));
-  assert.equal(s, 200); assert.equal(j.final_url, "https://site.test/a"); assert.equal(j.redirects, 1); assert.equal(j.title, "Hello & World"); assert.ok(j.word_count > 5);
+  assert.equal(s, 200); assert.equal(j.final_url, "https://site.test/a"); assert.equal(j.canonical_url, "https://site.test/a"); assert.equal(j.redirects, 1); assert.equal(j.title, "Hello & World"); assert.ok(j.word_count > 5);
   assert.ok(seen.every((x) => x.ua === UA));
   const [s2, j2] = await call("/v1/fetch", { method: "POST", body: JSON.stringify({ url: "https://site.test/a" }) }); assert.equal(s2, 200); assert.equal(j2.published_at, "2026-10-01T10:00:00Z");
 });

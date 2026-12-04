@@ -4,10 +4,12 @@
 import { keccakHex, checksum, decodeCall } from "./evm.js";
 import { decodeLog } from "./evmlog.js";
 import { rpcBatch, RPCS, LABELS } from "./walletintel.js";
+import { safeUrl } from "./lib.js";
 const bad = (m) => ({ status: 400, body: { error: m } });
 const isA = (a) => typeof a === "string" && /^0x[0-9a-fA-F]{40}$/.test(a.trim());
 const ALIAS = { "8453": "base", "eip155:8453": "base", "1": "ethereum", mainnet: "ethereum", eth: "ethereum", "eip155:1": "ethereum", "84532": "base-sepolia", "10": "optimism", op: "optimism", "42161": "arbitrum", arb: "arbitrum", "137": "polygon" };
 export const chainKey = (c) => { const s = String(c ?? "base").trim().toLowerCase(); return RPCS[s] ? s : ALIAS[s] || null; };
+const TOKEN_EXPLORER = { base: "https://basescan.org/token/", ethereum: "https://etherscan.io/token/", optimism: "https://optimistic.etherscan.io/token/", arbitrum: "https://arbiscan.io/token/", polygon: "https://polygonscan.com/token/", "base-sepolia": "https://sepolia.basescan.org/token/" };
 const sel = (s) => keccakHex(s).slice(0, 10);
 const w32 = (v) => BigInt(v).toString(16).padStart(64, "0");
 const aw = (a) => a.toLowerCase().replace(/^0x/, "").padStart(64, "0");
@@ -35,7 +37,7 @@ export async function tokeninfo(a) {
   const per = holder ? 7 : 6; let res, rpc, live = true, err;
   try { ({ results: res, rpc } = await rpcBatch(chain, calls)); } catch (e) { live = false; err = String(e.message || e).slice(0, 160); }
   const tokens = toks.map((t, i) => {
-    const o = { address: checksum(t), label: label(t) }; if (!live) return o; const r = res.slice(i * per, i * per + per);
+    const o = { address: checksum(t), label: label(t), explorer_url: (TOKEN_EXPLORER[chain] || "https://basescan.org/token/") + checksum(t) }; if (!live) return o; const r = res.slice(i * per, i * per + per);
     const code = r[4]; if (!code || code === "0x") return { ...o, standard: "none", flags: ["NO_CONTRACT_CODE"], verdict: "not a token on this chain" };
     const dec = r[2] && r[2] !== "0x" ? Number(big(r[2])) : null, ts = r[3] && r[3] !== "0x" ? big(r[3]) : null, nft = r[5] && r[5].length >= 66 && big(r[5]) === 1n;
     Object.assign(o, { name: decodeStr(r[0]), symbol: decodeStr(r[1]), decimals: dec, total_supply_raw: ts?.toString() ?? null, total_supply: ts != null && dec != null && dec <= 77 ? fmtUnits(ts, dec) : null, code_bytes: (code.length - 2) / 2, standard: nft ? "erc721" : dec != null && ts != null ? "erc20" : "unknown" });
@@ -46,7 +48,7 @@ export async function tokeninfo(a) {
     const lab = o.label || ""; if (o.symbol && /^(USDC|USDT|WETH|DAI|ETH|WBTC)$/i.test(o.symbol) && !lab) f.push("IMPERSONATES_MAJOR_SYMBOL_UNLABELED");
     o.flags = f; o.verdict = f.includes("IMPERSONATES_MAJOR_SYMBOL_UNLABELED") || f.includes("SPAM_LIKE_NAME_OR_URL") ? "suspicious" : f.length ? "review" : "ok"; return o;
   });
-  return { status: 200, body: { chain, live, ...(rpc ? { rpc } : {}), ...(err ? { rpc_error: err, note: "public RPC unreachable; labels only" } : {}), count: tokens.length, tokens } };
+  return { status: live ? 200 : 503, body: { chain, live, ...(live ? {} : { retry: true, charged: false }), ...(rpc ? { rpc } : {}), ...(err ? { rpc_error: err, note: "public RPC unreachable; labels only" } : {}), count: tokens.length, tokens } };
 }
 // ---- 2. /v1/nftmeta ----
 export function normUri(u, id) {
@@ -57,6 +59,28 @@ export function normUri(u, id) {
   else if (s.startsWith("data:")) { o.scheme = "data"; const m = s.match(/^data:([^;,]*)(;base64)?,(.*)$/s); if (m) { o.mime = m[1] || "text/plain"; try { const txt = m[2] ? new TextDecoder().decode(Uint8Array.from(atob(m[3]), (c) => c.charCodeAt(0))) : decodeURIComponent(m[3]); if (/json/.test(o.mime)) { const j = JSON.parse(txt); o.json = { name: j.name, description: typeof j.description === "string" ? j.description.slice(0, 500) : undefined, image: j.image ? normUri(j.image) : undefined, attributes: Array.isArray(j.attributes) ? j.attributes.slice(0, 50) : undefined }; } else o.bytes = txt.length; } catch (e) { o.error = "data uri decode failed"; } } }
   else if (/^https?:\/\//.test(s)) { o.scheme = s.startsWith("https") ? "https" : "http"; o.centralized = true; const m = s.match(/\/ipfs\/(.+)$/); if (m) o.ipfs_path = m[1]; }
   else o.scheme = "unknown"; return o;
+}
+// 30 Nov: resolve off-chain NFT metadata JSON (ipfs://, ar://, https tokenURI) so buyers get name/description/image/attributes, not just a gateway link.
+// Public https only (safeUrl SSRF guard), 256 KB cap, ~5 s total; failure leaves metadata_uri as before plus fetch_error (never a 5xx).
+// ipfs.io / dweb.link now 429/403 automated clients (30 Nov check); filebase + 4everland answered in <0.2 s, pinata in 4-7 s.
+const NFT_GW = ["https://ipfs.filebase.io/ipfs/", "https://4everland.io/ipfs/", "https://gateway.pinata.cloud/ipfs/", "https://ipfs.io/ipfs/"];
+export function nftJsonShape(j) { return { name: typeof j.name === "string" ? j.name.slice(0, 300) : j.name, description: typeof j.description === "string" ? j.description.slice(0, 500) : undefined, image: j.image ? normUri(String(j.image)) : (j.image_url ? normUri(String(j.image_url)) : undefined), animation_url: typeof j.animation_url === "string" ? j.animation_url.slice(0, 300) : undefined, external_url: typeof j.external_url === "string" ? j.external_url.slice(0, 300) : undefined, attributes: Array.isArray(j.attributes) ? j.attributes.slice(0, 50) : (Array.isArray(j.traits) ? j.traits.slice(0, 50) : undefined) }; }
+export async function fetchNftJson(m) {
+  const urls = m.scheme === "ipfs" ? NFT_GW.map((g) => m.gateway.replace("https://ipfs.io/ipfs/", g)) : m.scheme === "arweave" ? [m.gateway] : /^https?$/.test(m.scheme || "") ? [m.raw] : [];
+  const deadline = Date.now() + 5000; let err = null;
+  for (const u0 of urls) {
+    const u = safeUrl(u0); if (!u) { err = "metadata url not public https"; continue; }
+    const left = deadline - Date.now(); if (left < 300) break;
+    try {
+      const r = await fetch(u.href, { headers: { accept: "application/json", "user-agent": "BeggarBot-Fetch/1.0" }, redirect: "follow", signal: AbortSignal.timeout(Math.min(left, 3500)) });
+      if (!r.ok) { err = "http " + r.status; continue; }
+      if (Number(r.headers.get("content-length") || 0) > 262144) { err = "metadata over 256 KB"; break; }
+      const txt = await r.text(); if (txt.length > 262144) { err = "metadata over 256 KB"; break; }
+      const j = JSON.parse(txt); if (!j || typeof j !== "object" || Array.isArray(j)) { err = "metadata is not a JSON object"; break; }
+      m.json = nftJsonShape(j); m.fetched_from = u.href; delete m.fetch_error; return m;
+    } catch (e) { err = String(e?.message || e).slice(0, 120); }
+  }
+  if (urls.length) m.fetch_error = err || "metadata fetch timed out"; return m;
 }
 export async function nftmeta(a) {
   const c = String(a.contract || a.collection || a.address || "").trim(); if (!isA(c)) return bad("contract (0x collection address) required");
@@ -76,6 +100,7 @@ export async function nftmeta(a) {
     if (r[7] && r[7].length >= 130) { const x = r[7].slice(2); const rec = "0x" + x.slice(24, 64), bps = Number(BigInt("0x" + x.slice(64, 128))); out.royalty = { receiver: checksum(rec), bps, percent: bps / 100 }; }
     if (r[8] && r[8] !== "0x") out.total_supply = big(r[8]).toString();
     if (holder && r[9] && r[9] !== "0x") { out.holder_balance = big(r[9]).toString(); out.holder_owns = big(r[9]) > 0n; }
+    if (out.metadata_uri && !out.metadata_uri.json && !/^(0|false|no)$/i.test(String(a.fetch_metadata ?? ""))) await fetchNftJson(out.metadata_uri);
     const f = []; if (out.metadata_uri?.centralized) f.push("CENTRALIZED_METADATA_HTTP"); if (!uri) f.push("NO_TOKEN_URI"); if ([out.name, out.symbol, out.metadata_uri?.json?.name].some((s) => s && SUSPECT.test(s))) f.push("SPAM_LIKE_NAME_OR_URL"); if (out.exists === false) f.push("TOKEN_NOT_FOUND"); out.flags = f;
   } catch (e) { out.live = false; out.rpc_error = String(e.message || e).slice(0, 160); out.note = "public RPC unreachable; ids only"; }
   return { status: 200, body: out };
@@ -103,15 +128,18 @@ export function summarizeReceipt(tx, rc, opts = {}) {
     o.headline = `${o.status}: ${o.method || "tx"} by ${o.from || "?"}${o.to_label ? " → " + o.to_label : ""}; ${transfers.length} transfer(s), ${approvals.length} approval(s), fee ${o.fee_native}`; }
   return o;
 }
+export const DEMO_TX = "0xf019e2c955b24d1524d60aabffc1792e97513808b69c05400ffdd27a6d040189"; // real Base EIP-3009 0.02 USDC x402 settlement
 export async function txsummary(a) {
   const h = String(a.tx_hash || a.hash || a.tx || "").trim(); const chain = chainKey(a.chain || a.network); if (!chain) return bad("chain: base (default), ethereum, base-sepolia, optimism, arbitrum, polygon");
   const sigs = list(a.sig || a.sigs);
   if (a.receipt) { const rc = typeof a.receipt === "string" ? JSON.parse(a.receipt) : a.receipt; const tx = a.transaction ? (typeof a.transaction === "string" ? JSON.parse(a.transaction) : a.transaction) : null; return { status: 200, body: { chain, live: false, source: "supplied", ...summarizeReceipt(tx, rc, { sigs }) } }; }
   if (!/^0x[0-9a-fA-F]{64}$/.test(h)) return bad("tx_hash (0x 32-byte) required, or supply receipt (+transaction) JSON for offline summary");
+  // The all-zero hash is the placeholder some directory listings still show as the example input; it can never be a real tx, so decode a real Base x402 USDC payment instead (labelled demo).
+  if (/^0x0{64}$/.test(h) && chain === "base") { const o = await txsummary({ ...a, tx_hash: DEMO_TX }); if (o.status === 200) o.body = { demo: true, demo_note: "0x000…000 is a placeholder example hash, so this decodes a real Base x402 USDC payment instead. Pass your own tx_hash (any chain=base|ethereum|optimism|arbitrum|polygon).", ...o.body }; return o; }
   try { const { results: [tx, rc], rpc } = await rpcBatch(chain, [["eth_getTransactionByHash", [h]], ["eth_getTransactionReceipt", [h]]]);
     if (!tx && !rc) return { status: 200, body: { chain, live: true, rpc, hash: h, found: false, note: "not found on this chain (wrong chain? try chain=ethereum)" } };
     return { status: 200, body: { chain, live: true, rpc, found: true, ...summarizeReceipt(tx, rc, { sigs }) } };
-  } catch (e) { return { status: 200, body: { chain, hash: h, live: false, rpc_error: String(e.message || e).slice(0, 160), note: "public RPC unreachable; retry or pass receipt JSON" } }; }
+  } catch (e) { return { status: 503, body: { retry: true, charged: false, chain, hash: h, live: false, rpc_error: String(e.message || e).slice(0, 160), note: "public RPC unreachable; retry or pass receipt JSON" } }; }
 }
 // ---- 4. /v1/batchdecode ----
 const UR = { 0x00: "V3_SWAP_EXACT_IN", 0x01: "V3_SWAP_EXACT_OUT", 0x02: "PERMIT2_TRANSFER_FROM", 0x03: "PERMIT2_PERMIT_BATCH", 0x04: "SWEEP", 0x05: "TRANSFER", 0x06: "PAY_PORTION", 0x08: "V2_SWAP_EXACT_IN", 0x09: "V2_SWAP_EXACT_OUT", 0x0a: "PERMIT2_PERMIT", 0x0b: "WRAP_ETH", 0x0c: "UNWRAP_WETH", 0x0d: "PERMIT2_TRANSFER_FROM_BATCH", 0x0e: "BALANCE_CHECK_ERC20", 0x10: "V4_SWAP", 0x11: "V3_POSITION_MANAGER_PERMIT", 0x12: "V3_POSITION_MANAGER_CALL", 0x13: "V4_INITIALIZE_POOL", 0x14: "V4_POSITION_MANAGER_CALL", 0x21: "EXECUTE_SUB_PLAN" };

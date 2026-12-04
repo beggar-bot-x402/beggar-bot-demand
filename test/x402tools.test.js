@@ -59,9 +59,9 @@ test("routes: 34 paid, new routes 402 at 20000, free mode serves, discovery orde
   const free = { BEGGAR_DEMAND_TESTS_ENABLED: "true" };
   const r = await handle(new Request("https://w.test/v1/usdcamount?amount=0.02"), free); assert.equal(r.status, 200); assert.equal((await r.json()).atomic, "20000");
   const w = await (await handle(new Request("https://w.test/.well-known/x402"), PAID)).json();
-  const paidOrder = w.endpoints.map((e) => new URL(e.resource).pathname); assert.deepEqual(paidOrder.slice(0, 6), ["/v1/portfolio", "/v1/erc20balances", "/v1/nativebalances", "/v1/addrprofile", "/v1/walletlabels", "/v1/gasfee"]);
+  const paidOrder = w.endpoints.map((e) => new URL(e.resource).pathname); assert.deepEqual(paidOrder.slice(0, 6), ["/v1/token-price", "/v1/gas-price", "/v1/wallet/token-balances", "/v1/web/fetch", "/v1/wallet/portfolio", "/v1/wallet/balance"]);
   assert.ok(w.endpoints.length >= 55); assert.equal(w.resources.find((x) => x.resource.endsWith("/v1/receipt/verify")).accepts.length, 0);
-  const o = await (await handle(new Request("https://w.test/openapi.json"), PAID)).json(); assert.deepEqual(Object.keys(o.paths).slice(0, 2), ["/v1/portfolio", "/v1/erc20balances"]);
+  const o = await (await handle(new Request("https://w.test/openapi.json"), PAID)).json(); assert.deepEqual(Object.keys(o.paths).slice(0, 2), ["/v1/token-price", "/v1/gas-price"]);
 });
 test("receipt/verify: GET + aliases return 200 usage with a verifiable live sample (validator-friendly), stays free", async () => {
   const kp = await crypto.subtle.generateKey("Ed25519", true, ["sign", "verify"]); const jwk = await crypto.subtle.exportKey("jwk", kp.privateKey);
@@ -71,4 +71,16 @@ test("receipt/verify: GET + aliases return 200 usage with a verifiable live samp
   const v = await (await handle(new Request("https://w.test/v1/receipt/verify", { method: "POST", body: JSON.stringify(u.example) }), env)).json(); assert.equal(v.valid, true);
   const q = await (await handle(new Request("https://w.test/v1/receipt/verify?receipt=" + encodeURIComponent(JSON.stringify(u.example.receipt)) + "&signature=" + u.example.signature), env)).json(); assert.equal(q.valid, true);
   const e = await handle(new Request("https://w.test/v1/receipt/verify", { method: "POST", body: "" }), env); assert.equal(e.status, 200); assert.equal(e.headers.get("payment-required"), null);
+});
+test("paymentheader Bazaar example is a real valid header; old placeholder returns labelled demo (v0.3.13)", async () => {
+  const ENV = { BEGGAR_DEMAND_TESTS_ENABLED: "true", DEFAULT_NETWORK: "base", X402_MODE: "mainnet", X402_MAINNET_ALLOWED: "true", X402_PAY_TO: PAY, X402_PRICE_USD: "0.02", X402_FACILITATOR_URL: "https://fac.test", OPERATOR_NAME: "Beggar Bot" };
+  for (const p of ["/v1/paymentheader", "/v1/payment-header"]) {
+    const r = await handle(new Request("https://w.test" + p, { method: "POST", headers: { "content-type": "application/json" }, body: "{}" }), ENV); assert.equal(r.status, 402, p);
+    const v2 = JSON.parse(Buffer.from(r.headers.get("PAYMENT-REQUIRED"), "base64").toString());
+    const inp = v2.extensions.bazaar.info.input; const ex = inp.body || inp.queryParams; assert.ok(ex && ex.header, p);
+    const o = (await paymentheader(ex)).body; assert.equal(o.valid, true, p + JSON.stringify(o.issues)); assert.equal(o.payer, AU.from); assert.equal(o.value_usdc, "0.02");
+    assert.equal(v2.extensions.bazaar.info.output?.example?.valid, true, p);
+  }
+  const d = (await paymentheader({ header: "eyJ4NDAyVmVyc2lvbiI6MX0=" })).body; assert.equal(d.demo, true); assert.equal(d.valid, true); assert.equal(d.payer, AU.from);
+  const own = (await paymentheader({ header: b64({ x402Version: 1 }) + " ", requirements: [REQ] })).body; assert.equal(own.demo, undefined); assert.equal(own.valid, false);
 });

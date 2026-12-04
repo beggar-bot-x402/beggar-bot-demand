@@ -75,15 +75,24 @@ function rowsFor(r, plan, chain, eth) {
     return { ...o, price_usd: best.price_usd, source: best.venue + (best.fee_bps ? " " + best.fee_bps + "bps" : "") + " vs " + best.quote, deepest_pool: best.pool, quote_side_liquidity_usd: best.quote_side_liquidity_usd, cross_pool_spread_pct: r6(spread), flags: f, confidence: f.length ? "low" : deep.length > 1 ? "high" : "medium", pools: pools.slice(0, 8) };
   });
 }
+// symbol -> address for /v1/tokenprice (agents search "ETH price"; accept common tickers, not just addresses)
+const ETH_TOKENS = { ETH: "0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2", WETH: "0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2", USDC: "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48", USDT: "0xdAC17F958D2ee523a2206206994597C13D831ec7", DAI: "0x6B175474E89094C44Da98b954EedeAC495271d0F", WBTC: "0x2260FAC5E5542a773Aa44fBCfeDf7C193bc2C599", BTC: "0x2260FAC5E5542a773Aa44fBCfeDf7C193bc2C599", LINK: "0x514910771AF9Ca656af840dff83E8264EcF986CA", UNI: "0x1f9840a85d5aF5bf1D1762F925BDADdC4201F984" };
+export function symbolMap(chain) {
+  if (chain === "ethereum") return ETH_TOKENS;
+  const m = {}; for (const [k, v] of Object.entries(BASE_TOKENS)) m[k.toUpperCase()] = v;
+  return { ETH: BASE_TOKENS.WETH, BTC: BASE_TOKENS.cbBTC, ...m };
+}
 // ---- 1. /v1/tokenprice ----
 export async function tokenprice(a) {
-  const toks = list(a.tokens ?? a.token ?? a.address); if (!toks.length) return bad("token (or tokens, ≤4 comma list) required");
-  if (toks.length > 4) return bad("≤4 tokens per call"); const badA = toks.find((t) => !isA(t)); if (badA) return bad("invalid address: " + badA);
+  const raw = list(a.tokens ?? a.token ?? a.symbols ?? a.symbol ?? a.address); if (!raw.length) return bad("token (or tokens, ≤4 comma list) required: contract address or symbol, e.g. tokens=ETH,USDC,AERO");
+  if (raw.length > 4) return bad("≤4 tokens per call");
   const chain = CHAINS(a.chain || a.network); if (!chain) return bad("chain: base (default) or ethereum");
+  const symMap = symbolMap(chain), toks = raw.map((t) => (isA(t) ? t : symMap[t.toUpperCase()] || t));
+  const badA = toks.find((t) => !isA(t)); if (badA) return bad("unknown token: " + badA + " — pass a contract address or one of these " + chain + " symbols: " + Object.keys(symMap).join(", "));
   const { calls, plan, refI } = pricePlan(chain, toks);
   try { const { results, rpc } = await rpcBatch(chain, calls); const { eth_usd, rows } = priceRows(results, plan, refI, chain);
-    return { status: 200, body: { chain, live: true, rpc, method: "spot price from on-chain pool state (Uniswap v3 slot0" + (VENUES[chain].aero ? ", Aerodrome getReserves" : "") + "), deepest pool by quote-side liquidity; not a TWAP", eth_usd, count: rows.length, tokens: rows } };
-  } catch (e) { return { status: 200, body: { chain, live: false, rpc_error: String(e.message || e).slice(0, 160), note: "public RPC unreachable; retry", tokens: toks.map((t) => ({ token: checksum(t), label: label(t) })) } }; }
+    return { status: 200, body: { chain, live: true, rpc, as_of: new Date().toISOString(), method: "spot price from on-chain pool state (Uniswap v3 slot0" + (VENUES[chain].aero ? ", Aerodrome getReserves" : "") + "), deepest pool by quote-side liquidity; not a TWAP", eth_usd, count: rows.length, tokens: rows } };
+  } catch (e) { return { status: 503, body: { retry: true, charged: false, chain, live: false, rpc_error: String(e.message || e).slice(0, 160), note: "public RPC unreachable; retry", tokens: toks.map((t) => ({ token: checksum(t), label: label(t) })) } }; }
 }
 // ---- 2. /v1/gasfee ----
 const GPO = "0x420000000000000000000000000000000000000F";
@@ -109,17 +118,18 @@ export async function gasfee(a) {
   const l1i = calls.length; if (cfg.op) for (const [, [, bytes]] of Object.entries(presets)) calls.push(call(GPO, sel("getL1FeeUpperBound(uint256)") + w32(bytes)));
   const usePrice = !cfg.testnet && cfg.native === "ETH", ref = uniPool(VENUES.base.uni, VENUES.base.weth, VENUES.base.usdc, 500);
   if (usePrice && chain === "base") calls.push(call(ref, S_SLOT0));
-  let r, rpc; try { ({ results: r, rpc } = await rpcBatch(chain, calls)); } catch (e) { return { status: 200, body: { chain, live: false, rpc_error: String(e.message || e).slice(0, 160), note: "public RPC unreachable; retry" } }; }
+  let r, rpc; try { ({ results: r, rpc } = await rpcBatch(chain, calls)); } catch (e) { return { status: 503, body: { retry: true, charged: false, chain, live: false, rpc_error: String(e.message || e).slice(0, 160), note: "public RPC unreachable; retry" } }; }
   let ethS = chain === "base" && usePrice ? r[calls.length - 1] : null;
   if (usePrice && chain !== "base") { try { ethS = (await rpcBatch("base", [call(ref, S_SLOT0)])).results[0]; } catch {} }
   const eth = ethS && ethS.length >= 66 && big(ethS.slice(0, 66)) ? v3Price(big(ethS.slice(0, 66)), VENUES.base.weth, VENUES.base.usdc, 18, 6) : null;
-  if (!r[0]) return { status: 200, body: { chain, live: true, rpc, gas_price_gwei: r[1] ? gwei(big(r[1])) : null, note: "eth_feeHistory unavailable on this RPC; legacy gasPrice only" } };
+  if (!r[0]) return { status: 200, body: { chain, live: true, rpc, as_of: new Date().toISOString(), gas_price_gwei: r[1] ? gwei(big(r[1])) : null, note: "eth_feeHistory unavailable on this RPC; legacy gasPrice only" } };
   const sug = feeSuggest(r[0], r[1], r[2] || "0x0"); const exp = sug._exp; delete sug._exp;
   const costs = {}; Object.entries(presets).forEach(([k, [g, bytes]], i) => {
     const l2 = BigInt(g) * exp.standard, l1 = cfg.op && r[l1i + i] ? big(r[l1i + i]) : 0n, tot = l2 + l1;
     costs[k] = { gas_limit: g, ...(cfg.op ? { tx_bytes_assumed: bytes, l1_fee_upper_bound_native: fmtUnits(l1, 18) } : {}), execution_fee_native: fmtUnits(l2, 18), total_native: fmtUnits(tot, 18), total_usd: eth != null ? r6((Number(tot) / 1e18) * eth) : null, fast_total_usd: eth != null ? r6((Number(BigInt(g) * exp.fast + l1) / 1e18) * eth) : null };
   });
-  return { status: 200, body: { chain, live: true, rpc, block: r[3] ? Number(big(r[3])) : null, native: cfg.native, native_usd: r6(eth), price_source: eth != null ? "Uniswap v3 WETH/USDC 5bps (Base) slot0" : null, gas_price_gwei: r[1] ? gwei(big(r[1])) : null, node_priority_hint_gwei: r[2] ? gwei(big(r[2])) : null, ...sug, eip1559_tx_fields: { maxFeePerGas: "0x" + BigInt(sug.standard.maxFeePerGas).toString(16), maxPriorityFeePerGas: "0x" + BigInt(sug.standard.maxPriorityFeePerGas).toString(16) }, cost_estimates: costs, ...(cfg.op ? { l1_note: "OP-stack L1 data fee via GasPriceOracle.getL1FeeUpperBound (upper bound; real fee usually lower)" } : {}) } };
+  const nt = costs.native_transfer;
+  return { status: 200, body: { chain, live: true, rpc, as_of: new Date().toISOString(), block: r[3] ? Number(big(r[3])) : null, native: cfg.native, native_usd: r6(eth), price_source: eth != null ? "Uniswap v3 WETH/USDC 5bps (Base) slot0" : null, gas_price_gwei: r[1] ? gwei(big(r[1])) : null, node_priority_hint_gwei: r[2] ? gwei(big(r[2])) : null, ...sug, eip1559_tx_fields: { maxFeePerGas: "0x" + BigInt(sug.standard.maxFeePerGas).toString(16), maxPriorityFeePerGas: "0x" + BigInt(sug.standard.maxPriorityFeePerGas).toString(16) }, cost_estimates: costs, ...(nt ? { simple_transfer: { gas_limit: nt.gas_limit, cost_native: nt.total_native, cost_usd: nt.total_usd } } : {}), ...(cfg.op ? { l1_note: "OP-stack L1 data fee via GasPriceOracle.getL1FeeUpperBound (upper bound; real fee usually lower)" } : {}) } };
 }
 // ---- 3. /v1/safetx ----
 const T_DOMAIN_CHAIN = keccakHex("EIP712Domain(uint256 chainId,address verifyingContract)"), T_DOMAIN_OLD = keccakHex("EIP712Domain(address verifyingContract)");
@@ -192,7 +202,7 @@ export async function portfolio(a) {
   const seen = new Set(cur.map(([, x]) => x.toLowerCase())); const toks = [...cur.map(([s, x]) => ({ sym: s, addr: x, dec: DEC[s] ?? 18 })), ...extra.filter((x) => !seen.has(x.toLowerCase()) && seen.add(x.toLowerCase())).map((x) => ({ addr: x, dec: null }))];
   const v = VENUES[chain]; const calls = [["eth_getBalance", [who, "latest"]], ["eth_getTransactionCount", [who, "latest"]], ["eth_getCode", [who, "latest"]], call(uniPool(v.uni, v.weth, v.usdc, 500), S_SLOT0)];
   for (const t of toks) { calls.push(call(t.addr, S_BAL + aw(who))); if (t.dec == null) calls.push(call(t.addr, S_DEC), call(t.addr, S_SYM)); }
-  let r, rpc; try { ({ results: r, rpc } = await rpcBatch(chain, calls)); } catch (e) { return { status: 200, body: { address: checksum(who), chain, live: false, rpc_error: String(e.message || e).slice(0, 160), note: "public RPC unreachable; retry" } }; }
+  let r, rpc; try { ({ results: r, rpc } = await rpcBatch(chain, calls)); } catch (e) { return { status: 503, body: { retry: true, charged: false, address: checksum(who), chain, live: false, rpc_error: String(e.message || e).slice(0, 160), note: "public RPC unreachable; retry" } }; }
   const eth = r[3] && r[3].length >= 66 && big(r[3].slice(0, 66)) ? v3Price(big(r[3].slice(0, 66)), v.weth, v.usdc, 18, 6) : null;
   let k = 4; const held = [];
   for (const t of toks) { const bal = big(r[k++]); if (t.dec == null) { const d = r[k++], s = r[k++]; t.dec = d && d !== "0x" ? Number(big(d)) : null; t.sym = decodeStr(s); } if (bal > 0n) held.push({ ...t, bal }); }
@@ -205,5 +215,6 @@ export async function portfolio(a) {
     return { token: checksum(h.addr), symbol: h.sym, decimals: h.dec, balance_raw: h.bal.toString(), balance: amt, price_usd: px, value_usd: px != null && n != null ? Math.round(px * n * 100) / 100 : null, price_source: src, ...(fl.length ? { flags: fl } : {}), curated: !!cur.find(([, x]) => x === h.addr) }; }).sort((x, y) => (y.value_usd || 0) - (x.value_usd || 0));
   const natUsd = eth != null ? Math.round((Number(nat) / 1e18) * eth * 100) / 100 : null; const total = rows.reduce((s, x) => s + (x.value_usd || 0), 0) + (natUsd || 0);
   const code = r[2] || "0x"; const unpriced = rows.filter((x) => x.value_usd == null).length;
-  return { status: 200, body: { address: checksum(who), chain, live: true, rpc, account_type: code === "0x" ? "eoa" : code.toLowerCase().startsWith("0xef0100") ? "eip7702_delegated_eoa" : "contract", nonce: r[1] ? Number(big(r[1])) : null, native: { symbol: "ETH", balance: fmtUnits(nat, 18), value_usd: natUsd }, eth_usd: r6(eth), tokens_checked: toks.length, tokens_held: rows.length, total_value_usd: Math.round(total * 100) / 100, unpriced_holdings: unpriced, holdings: rows, ...(priceErr ? { price_error: priceErr } : {}), ...(held.filter((h) => !STABLE.has(h.sym) && h.sym !== "WETH").length > MAXP ? { note: `priced first ${MAXP} volatile holdings; call /v1/tokenprice for the rest` } : {}), coverage: chain === "base" ? "curated top Base tokens (" + cur.length + ") + your tokens=; not a full indexer scan" : "your tokens= only" } };
+  const top_holdings = rows.slice(0, 10).map(({ symbol, token, balance, value_usd }) => ({ symbol, token, balance, value_usd }));
+  return { status: 200, body: { address: checksum(who), chain, live: true, rpc, as_of: new Date().toISOString(), account_type: code === "0x" ? "eoa" : code.toLowerCase().startsWith("0xef0100") ? "eip7702_delegated_eoa" : "contract", nonce: r[1] ? Number(big(r[1])) : null, native: { symbol: "ETH", balance: fmtUnits(nat, 18), value_usd: natUsd }, eth_usd: r6(eth), tokens_checked: toks.length, tokens_held: rows.length, total_value_usd: Math.round(total * 100) / 100, unpriced_holdings: unpriced, top_holdings, holdings: rows, ...(priceErr ? { price_error: priceErr } : {}), ...(held.filter((h) => !STABLE.has(h.sym) && h.sym !== "WETH").length > MAXP ? { note: `priced first ${MAXP} volatile holdings; call /v1/tokenprice for the rest` } : {}), coverage: chain === "base" ? "curated top Base tokens (" + cur.length + ") + your tokens=; not a full indexer scan" : "your tokens= only" } };
 }

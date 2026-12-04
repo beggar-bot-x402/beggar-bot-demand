@@ -47,6 +47,7 @@ test("gasfee: EIP-1559 tiers, L1 fee, USD presets; offline; 400s", async () => {
   mockRpc((c) => c.method === "eth_feeHistory" ? fh : c.method === "eth_gasPrice" ? "0x" + (6e6).toString(16) : c.method === "eth_maxPriorityFeePerGas" ? "0x" + (1e6).toString(16) : c.method === "eth_blockNumber" ? "0x10" :
     c.params[0].to.toLowerCase() === REF.toLowerCase() ? ethSlot : c.params[0].data.startsWith(sel("getL1FeeUpperBound(uint256)")) ? "0x" + W((1e9).toString(16)) : null);
   const b = (await gasfee({ gas_limit: "100000" })).body; assert.equal(b.live, true); assert.equal(b.next_base_fee_gwei, 0.005); assert.equal(b.congestion, "low");
+  assert.ok(b.as_of && b.simple_transfer && b.simple_transfer.gas_limit === 21000); assert.equal(typeof b.simple_transfer.cost_usd, "number");
   assert.equal(b.standard.maxFeePerGas, String(2 * 5e6 + 1e6)); assert.equal(b.fast.maxPriorityFeePerGas, String(3e6)); assert.equal(b.native_usd, 2000);
   const n = b.cost_estimates.native_transfer; assert.equal(n.l1_fee_upper_bound_native, "0.000000001"); assert.ok(Math.abs(n.total_usd - ((21000 * 6e6 + 1e9) / 1e18) * 2000) < 1e-9); assert.equal(b.cost_estimates.custom.gas_limit, 100000);
   assert.equal(feeSuggest({ baseFeePerGas: ["0x1", "0x2"], gasUsedRatio: [0.95], reward: [] }, "0x2", "0x5").standard.maxPriorityFeePerGas, "5");
@@ -78,6 +79,7 @@ test("portfolio: balances, prices, total; offline; 400s", async () => {
     return null; });
   const b = (await portfolio({ address: WHO })).body; assert.equal(b.live, true); assert.equal(b.tokens_checked, 24); assert.equal(b.tokens_held, 2); assert.equal(b.native.value_usd, 2000);
   assert.equal(b.total_value_usd, 2000 + 25 + 200); assert.equal(b.holdings[0].symbol, "WETH"); assert.equal(b.account_type, "eoa");
+  assert.ok(b.as_of && b.top_holdings && b.top_holdings[0].symbol === "WETH"); assert.equal(b.top_holdings.length, b.holdings.length);
   deny(); assert.equal((await portfolio({ address: WHO })).body.live, false);
   assert.equal((await portfolio({})).status, 400); assert.equal((await portfolio({ address: WHO, chain: "ethereum" })).status, 400); assert.equal((await portfolio({ address: WHO, tokens: "0x12" })).status, 400);
 });

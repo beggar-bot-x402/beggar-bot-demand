@@ -93,7 +93,7 @@ export async function uptime(a) {
 }
 
 // ---- /v1/cryptonews ----
-const FEEDS = { cointelegraph: "https://cointelegraph.com/rss", decrypt: "https://decrypt.co/feed", theblock: "https://www.theblock.co/rss.xml", coindesk: "https://www.coindesk.com/arc/outboundfeeds/rss/?outputType=xml" };
+const FEEDS = { cointelegraph: "https://cointelegraph.com/rss", decrypt: "https://decrypt.co/feed", theblock: "https://www.theblock.co/rss.xml", coindesk: "https://www.coindesk.com/arc/outboundfeeds/rss/?outputType=xml", cryptoslate: "https://cryptoslate.com/feed/", thedefiant: "https://thedefiant.io/api/feed", cryptopotato: "https://cryptopotato.com/feed/", newsbtc: "https://www.newsbtc.com/feed/", bitcoinist: "https://bitcoinist.com/feed/" };
 const ent = (s) => String(s || "").replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, "$1").replace(/<[^>]+>/g, "").replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#0?39;|&apos;/g, "'").replace(/&#(\d+);/g, (_, n) => String.fromCharCode(+n)).replace(/\s+/g, " ").trim();
 export function parseRss(xml, source) {
   const out = []; for (const m of String(xml).matchAll(/<item[\s>][\s\S]*?<\/item>/g)) { const it = m[0]; const tag = (t) => { const x = it.match(new RegExp(`<${t}[^>]*>([\\s\\S]*?)</${t}>`)); return x ? ent(x[1]) : null; };

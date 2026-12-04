@@ -127,7 +127,17 @@ export async function eip3009(a) {
 }
 
 // ---- /v1/paymentheader
+// Real x402 v1 X-PAYMENT header (EIP-3009 0.02 USDC to the Beggar Bot bucket on Base) signed by the public test key 0x11..11
+// (0x19E7…Ff2A); used as the Bazaar example and as a labelled demo when the old placeholder header {"x402Version":1} is sent.
+export const DEMO_PAYMENT_HEADER = "eyJ4NDAyVmVyc2lvbiI6MSwic2NoZW1lIjoiZXhhY3QiLCJuZXR3b3JrIjoiYmFzZSIsInBheWxvYWQiOnsic2lnbmF0dXJlIjoiMHhmOTU5MDRhZWMzNWZmOGRkYTM4ZGQwYmFmNGI4NTgzNzM4MDc1NmNjYWZiYjQ3ODJiODVmYTk2MzAyOTkwNGMxNDg5N2JlYWZiYTA5YzY1NmUwNWE1ZTMyNzRkNjhkODg3MjA2NDBhYmVlNWEyYjY2M2M2NjIxOWI1NTA3MTliNjFjIiwiYXV0aG9yaXphdGlvbiI6eyJmcm9tIjoiMHgxOUU3RTM3NkU3QzIxM0I3RTdlN2U0NmNjNzBBNWREMDg2REFmZjJBIiwidG8iOiIweDcxOTIyN2YzODRiNjZCRkVGMDAwOTNENmQ4ZDMyZkE5ZEMyQjQwZTciLCJ2YWx1ZSI6IjIwMDAwIiwidmFsaWRBZnRlciI6IjAiLCJ2YWxpZEJlZm9yZSI6IjE4OTM0NTYwMDAiLCJub25jZSI6IjB4YWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYmFiYWJhYiJ9fX0=";
+export const DEMO_PAYMENT_REQUIREMENTS = { x402Version: 1, accepts: [{ scheme: "exact", network: "base", maxAmountRequired: "20000", asset: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913", payTo: "0x719227f384b66BFEF00093D6d8d32fA9dC2B40e7", extra: { name: "USD Coin", version: "2" } }] };
+const PLACEHOLDER_PAYMENT_HEADER = "eyJ4NDAyVmVyc2lvbiI6MX0=";
 export async function paymentheader(a) {
+  if (a && String(a.header ?? "").trim() === PLACEHOLDER_PAYMENT_HEADER && a.requirements == null) {
+    const o = await paymentheader({ ...a, header: DEMO_PAYMENT_HEADER, requirements: DEMO_PAYMENT_REQUIREMENTS });
+    if (o.status === 200) o.body = { demo: true, demo_note: "eyJ4NDAyVmVyc2lvbiI6MX0= is a placeholder header ({\"x402Version\":1}, no payload), so this decodes a real signed x402 v1 X-PAYMENT header instead. Pass your own header (X-PAYMENT or PAYMENT-SIGNATURE) and optionally requirements (the 402 body or PAYMENT-REQUIRED value).", ...o.body };
+    return o;
+  }
   const raw = a.header ?? a.x_payment ?? a["X-PAYMENT"] ?? a.payment_signature ?? a["PAYMENT-SIGNATURE"] ?? a.payment;
   if (raw === undefined || raw === "") return bad("header required: the base64 X-PAYMENT (v1) or PAYMENT-SIGNATURE (v2) value, or its decoded JSON");
   let p; try { p = parseJsonish(raw); } catch { return bad("header is not base64 JSON (or JSON)"); }
